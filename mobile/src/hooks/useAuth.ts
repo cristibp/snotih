@@ -72,6 +72,29 @@ export function useAuth() {
     };
   }, []);
 
+  const loginWithCredentials = async (username: string, password: string): Promise<AuthUser> => {
+    const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ username, password }),
+    });
+
+    const data = (await res.json().catch(() => ({}))) as {
+      token?: string;
+      user?: AuthUser;
+      error?: string;
+    };
+
+    if (!res.ok || !data.token || !data.user) {
+      throw new Error(data.error || `Authentication failed (${res.status})`);
+    }
+
+    await saveAuthToken(data.token);
+    setUser(data.user);
+    return data.user;
+  };
+
   const logout = async () => {
     try {
       const headers = await getAuthHeaders();
@@ -91,7 +114,7 @@ export function useAuth() {
     }
   };
 
-  return { user, loading, logout };
+  return { user, loading, logout, loginWithCredentials };
 }
 
 export { getAuthHeaders, getAuthToken, clearAuthToken };

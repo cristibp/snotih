@@ -1,4 +1,2 @@
-email,role
-batusel.cristian@gmail.com,admin
-alexandra.binca@gmail.com,user
-batusel.vasilica@gmail.com,user
+user,pass,role
+cristibp,scrypt$083d4329ae45be3796abc42df44f7c34$a0c1357f8733eb615235c99c0289d3cc53a8763b3f3cf3d63299c778c35068a9b046a8523098d66104647e4b06b6881cbe2d970491d9865320baae4c444fe37c,admin

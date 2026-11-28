@@ -25,6 +25,15 @@ async function mockApi(page, { authenticated = false, brokenHistory = false } = 
     if (url.pathname === '/api/auth/me') {
       status = authenticated ? 200 : 401;
       body = authenticated ? { email: 'compatibility@example.test', role: 'user' } : {};
+    } else if (url.pathname === '/api/auth/login' && request.method() === 'POST') {
+      const payload = request.postDataJSON() || {};
+      if (payload.username === 'cristibp' && payload.password === 'secret123') {
+        authenticated = true;
+        body = { token: 'user-pass-token', user: { email: 'cristibp', role: 'admin' } };
+      } else {
+        status = 401;
+        body = { error: 'Invalid username or password.' };
+      }
     } else if (url.pathname === '/api/auth/logout') authenticated = false;
     else if (url.pathname === '/api/rates') body = rates;
     else if (url.pathname === '/api/history') body = brokenHistory ? {} : [rates, rates];
@@ -215,4 +224,34 @@ test('React rendering failures show the error boundary', async ({ page }) => {
   await expect(page.getByText('The app could not display this screen.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
   await expect(page.locator('#startup-status')).toBeHidden();
+});
+
+test('Google is default login mode and user/pass mode authenticates against backend', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page);
+  await simulateLegacyCapabilities(page);
+  await page.goto('/');
+
+  // Google remains the default login method
+  await expect(page.getByText('Sign in with Google', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('login-username-input')).toBeHidden();
+
+  // Switch to User / Parolă mode
+  await page.getByTestId('auth-mode-credentials').click();
+  await expect(page.getByTestId('login-username-input')).toBeVisible();
+  await expect(page.getByTestId('login-password-input')).toBeVisible();
+
+  // Invalid credentials show error message
+  await page.getByTestId('login-username-input').fill('cristibp');
+  await page.getByTestId('login-password-input').fill('wrong');
+  await page.getByTestId('login-submit-btn').click();
+  await expect(page.getByText('Invalid username or password.')).toBeVisible();
+
+  // Valid credentials authenticate and store token
+  await page.getByTestId('login-password-input').fill('secret123');
+  await page.getByTestId('login-submit-btn').click();
+  await expect(page.getByLabel('Sign out')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@snotih_session_token'))).toBe('user-pass-token');
+  expect(errors).toEqual([]);
 });

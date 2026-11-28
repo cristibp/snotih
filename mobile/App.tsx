@@ -53,7 +53,7 @@ function MainApp() {
   const [isKioskMode, setIsKioskMode] = useState<boolean>(false);
   const [navModalOpen, setNavModalOpen] = useState<boolean>(false);
   const { isBlack, colors, toggleTheme } = useTheme();
-  const { user, loading: authLoading, logout } = useAuth();
+  const { user, loading: authLoading, logout, loginWithCredentials } = useAuth();
   const {
     isPhone,
     isLandscape,
@@ -148,7 +148,7 @@ function MainApp() {
       )}
 
       {/* ── Not signed in → show Login screen ── */}
-      {!authLoading && !user && <LoginScreen />}
+      {!authLoading && !user && <LoginScreen onLoginWithCredentials={loginWithCredentials} />}
 
       {/* ── Signed in → show full app ── */}
       {!authLoading && user && (
