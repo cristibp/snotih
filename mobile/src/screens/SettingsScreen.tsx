@@ -6,9 +6,8 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { TouchableOpacity, View } from '../compat/layout';
 import { useTheme } from '../theme/ThemeContext';
 import { useDevice } from '../context/DeviceContext';
 import { DeviceOverride } from '../services/deviceDetection';

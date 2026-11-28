@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './storage';
 
 export const AUTH_TOKEN_KEY = '@snotih_session_token';
 
@@ -45,13 +45,10 @@ export function extractTokenFromUrl(): string | null {
 }
 
 /**
- * Persists the session token in both localStorage (if on web) and AsyncStorage.
+ * Persists the session token using the platform storage adapter.
  */
 export async function saveAuthToken(token: string): Promise<void> {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(AUTH_TOKEN_KEY, token);
-    }
     await AsyncStorage.setItem(AUTH_TOKEN_KEY, token);
   } catch (err) {
     console.warn('[authStorage] Failed to save token:', err);
@@ -63,10 +60,6 @@ export async function saveAuthToken(token: string): Promise<void> {
  */
 export async function getAuthToken(): Promise<string | null> {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
-      if (token) return token;
-    }
     return await AsyncStorage.getItem(AUTH_TOKEN_KEY);
   } catch (err) {
     console.warn('[authStorage] Failed to get token:', err);
@@ -75,13 +68,10 @@ export async function getAuthToken(): Promise<string | null> {
 }
 
 /**
- * Clears the stored session token from both localStorage and AsyncStorage.
+ * Clears the stored session token, including the tab-local fallback.
  */
 export async function clearAuthToken(): Promise<void> {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.removeItem(AUTH_TOKEN_KEY);
-    }
     await AsyncStorage.removeItem(AUTH_TOKEN_KEY);
   } catch (err) {
     console.warn('[authStorage] Failed to clear token:', err);

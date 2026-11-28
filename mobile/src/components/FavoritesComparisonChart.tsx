@@ -2,12 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutChangeEvent,
-  ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import Svg, {
   Circle,
   G,
@@ -290,6 +288,7 @@ export default function FavoritesComparisonChart({
         },
       ]}
       onLayout={onLayout}
+      testID="favorites-comparison"
     >
       {/* Header Bar */}
       <View style={styles.headerRow}>

@@ -6,10 +6,9 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TouchableOpacity,
-  View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { TouchableOpacity, View } from './src/compat/layout';
+import AsyncStorage, { readStoredValue } from './src/services/storage';
 import HomeScreen from './src/screens/HomeScreen';
 import WatchlistScreen from './src/screens/WatchlistScreen';
 import TradingScreen from './src/screens/TradingScreen';
@@ -20,6 +19,7 @@ import LoginScreen from './src/screens/LoginScreen';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { DeviceProvider, useDevice } from './src/context/DeviceContext';
 import { useAuth } from './src/hooks/useAuth';
+import AppErrorBoundary from './src/components/AppErrorBoundary';
 import {
   addFullscreenChangeListener,
   exitWebFullscreen,
@@ -38,21 +38,12 @@ const TABS: { id: TabType; icon: string; label: string; shortLabel: string }[] =
 ];
 
 function getInitialTab(): TabType {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const stored = window.localStorage.getItem(TAB_STORAGE_KEY);
-      if (
-        stored === 'rates' ||
-        stored === 'watchlist' ||
-        stored === 'trading' ||
-        stored === 'recession' ||
-        stored === 'signals'
-      ) {
-        return stored;
-      }
-    }
-  } catch (e) {
-    // Ignore storage read error
+  const stored = readStoredValue(TAB_STORAGE_KEY);
+  if (
+    stored === 'rates' || stored === 'watchlist' || stored === 'trading' ||
+    stored === 'recession' || stored === 'signals'
+  ) {
+    return stored;
   }
   return 'rates';
 }
@@ -139,13 +130,6 @@ function MainApp() {
 
   const handleTabPress = (tab: TabType) => {
     setActiveTabState(tab);
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(TAB_STORAGE_KEY, tab);
-      }
-    } catch (e) {
-      // Ignore storage write error
-    }
     AsyncStorage.setItem(TAB_STORAGE_KEY, tab).catch((err) => {
       console.warn('Failed to save active tab to AsyncStorage:', err);
     });
@@ -537,12 +521,20 @@ function MainApp() {
 }
 
 export default function App() {
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      (window as Window & { __snotihReady?: () => void }).__snotihReady?.();
+    }
+  }, []);
+
   return (
-    <DeviceProvider>
-      <ThemeProvider>
-        <MainApp />
-      </ThemeProvider>
-    </DeviceProvider>
+    <AppErrorBoundary>
+      <DeviceProvider>
+        <ThemeProvider>
+          <MainApp />
+        </ThemeProvider>
+      </DeviceProvider>
+    </AppErrorBoundary>
   );
 }
 

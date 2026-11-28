@@ -2,12 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutChangeEvent,
-  ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import Svg, {
   Circle,
   Defs,

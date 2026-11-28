@@ -1,5 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+} from 'react-native';
+import { View } from '../compat/layout';
 import { WatchlistVolumeSummary } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
 

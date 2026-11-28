@@ -5,13 +5,11 @@ import {
   AppState,
   AppStateStatus,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import {
   fetchAlertsStatus,
   fetchAlertSymbols,

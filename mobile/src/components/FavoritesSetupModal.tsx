@@ -2,13 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import { searchWatchlistSymbols } from '../api/client';
 import { FavoriteList, MarketQuote, WatchlistSymbolMeta } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
@@ -292,6 +290,7 @@ export default function FavoritesSetupModal({
                   return (
                     <TouchableOpacity
                       key={l.id}
+                      testID={`favorite-list-tab-${l.id}`}
                       style={[
                         styles.listTabChip,
                         {

@@ -2,15 +2,17 @@ import React, { useState } from 'react';
 import {
   Modal,
   StyleSheet,
+  StyleProp,
+  ViewStyle,
   Text,
-  TouchableOpacity,
   TouchableWithoutFeedback,
-  View,
 } from 'react-native';
+import { TouchableOpacity, View } from '../compat/layout';
 import { POLLING_INTERVAL_OPTIONS } from '../hooks/useWatchlistPolling';
 import { useTheme } from '../theme/ThemeContext';
 
 interface PollingDropdownProps {
+  style?: StyleProp<ViewStyle>;
   currentInterval: number;
   countdown: number;
   isRefreshing: boolean;
@@ -19,6 +21,7 @@ interface PollingDropdownProps {
 }
 
 export default function PollingDropdown({
+  style,
   currentInterval,
   countdown,
   isRefreshing,
@@ -33,7 +36,7 @@ export default function PollingDropdown({
     POLLING_INTERVAL_OPTIONS[1];
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, style]}>
       {/* Selector Pill */}
       <TouchableOpacity
         style={[

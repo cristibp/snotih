@@ -1,0 +1,109 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const vm = require('vm');
+const ts = require('typescript');
+
+function load(file, globals = {}) {
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(code, { exports, console, ...globals }, { filename: file });
+  return exports;
+}
+const { createWebStorage } = load('src/services/storage.web.ts');
+const { gapSpacing } = load('src/compat/gapSpacing.ts');
+
+test('web compilation preserves Set and Map iteration', () => {
+  const babel = require('@babel/core');
+  const { code } = babel.transformSync('globalThis.result = [[...new Set([1, 2, 2])], [...new Map([["a", 3]]).values()]];', {
+    filename: 'compatibility-check.js', caller: { name: 'metro', bundler: 'metro', platform: 'web', isDev: false },
+  });
+  const context = vm.createContext({ require });
+  vm.runInContext(code, context);
+  assert.equal(JSON.stringify(context.result), '[[1,2],[3]]');
+});
+
+test('Metro bootstrap never imports Babel helpers before its module system exists', () => {
+  const babel = require('@babel/core');
+  const { code } = babel.transformFileSync(require.resolve('metro-runtime/src/polyfills/require.js'), {
+    caller: { name: 'metro', bundler: 'metro', platform: 'web', isDev: false },
+  });
+  assert.equal(/\brequire\s*\(/.test(code), false, 'Bootstrap contains an unavailable require() call');
+});
+
+test('standalone polyfills install before Metro, including Array.from and the async runtime', async () => {
+  const context = vm.createContext({ setTimeout, clearTimeout, console });
+  vm.runInContext('Map = Set = WeakMap = WeakSet = Promise = undefined; Array.from = Object.assign = undefined;', context);
+  vm.runInContext(fs.readFileSync('public/compat-polyfills.js', 'utf8'), context);
+  assert.equal(vm.runInContext('JSON.stringify(Array.from(new Set([1, 2, 2])))', context), '[1,2]');
+  assert.equal(vm.runInContext('typeof regeneratorRuntime.wrap', context), 'function');
+  const result = await vm.runInContext('Promise.allSettled([Promise.resolve(1), Promise.reject("unavailable")])', context);
+  assert.equal(result[0].status, 'fulfilled');
+  assert.equal(result[1].status, 'rejected');
+});
+
+test('web storage preserves existing keys and synchronizes with persistent changes', async () => {
+  const data = { '@snotih_session_token': 'existing' };
+  const storage = createWebStorage(() => ({
+    getItem: key => data[key] ?? null,
+    setItem: (key, value) => { data[key] = value; },
+    removeItem: key => { delete data[key]; },
+  }));
+  assert.equal(await storage.getItem('@snotih_session_token'), 'existing');
+  await storage.setItem('theme', 'black');
+  assert.equal(data.theme, 'black');
+  data.theme = 'light';
+  assert.equal(storage.readItemSync('theme'), 'light');
+  await storage.removeItem('@snotih_session_token');
+  assert.equal(await storage.getItem('@snotih_session_token'), null);
+});
+
+test('blocked storage remains usable and logout cannot resurrect a stale token', async () => {
+  let blocked = true;
+  const storage = createWebStorage(() => {
+    if (blocked) throw new Error('SecurityError');
+    return { getItem: () => 'stale-token', setItem() {}, removeItem() {} };
+  });
+  await storage.setItem('token', 'new-token');
+  assert.equal(await storage.getItem('token'), 'new-token');
+  await storage.removeItem('token');
+  blocked = false;
+  assert.equal(await storage.getItem('token'), null);
+});
+
+test('quota errors fall back to the last write in this tab', async () => {
+  const storage = createWebStorage(() => ({
+    getItem: () => 'old', setItem() { throw new Error('QuotaExceededError'); }, removeItem() {},
+  }));
+  await storage.setItem('favorites', '["AAPL"]');
+  assert.equal(await storage.getItem('favorites'), '["AAPL"]');
+});
+
+test('nonwrapping gaps preserve margins, direction and zero axis overrides', () => {
+  assert.equal(gapSpacing({ flexDirection: 'row', gap: 8 }, [{}, { marginLeft: 3 }]).children[1].marginLeft, 11);
+  assert.equal(gapSpacing({ gap: 6 }, [{}, { marginVertical: 2 }]).children[1].marginTop, 8);
+  assert.equal(gapSpacing({ flexDirection: 'row-reverse', gap: 8 }, [{}, {}]).children[1].marginRight, 8);
+  assert.equal(gapSpacing({ flexDirection: 'row', gap: 8 }, [{}, {}], true).children[1].marginRight, 8);
+  assert.equal(gapSpacing({ flexDirection: 'row', gap: 8, columnGap: 0 }, [{}, {}]).children[1].marginLeft, 0);
+});
+
+test('wrapping gaps compensate outer margins and keep existing child margins', () => {
+  const result = gapSpacing({ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }, [{ marginHorizontal: 2 }, {}]);
+  assert.equal(result.container.marginTop, 6);
+  assert.equal(result.container.marginLeft, -4);
+  assert.equal(result.children[0].marginLeft, 6);
+  assert.equal(result.children[1].marginBottom, 4);
+});
+
+test('fullscreen handles void returns, rejected promises and synchronous throws', async () => {
+  for (const method of [() => undefined, () => Promise.reject(new Error('denied')), () => { throw new Error('denied'); }]) {
+    const document = { documentElement: { requestFullscreen: method }, fullscreenElement: {}, exitFullscreen: method };
+    const fullscreen = load('src/services/fullscreen.ts', { document });
+    await fullscreen.requestWebFullscreen();
+    await fullscreen.exitWebFullscreen();
+  }
+  const fullscreen = load('src/services/fullscreen.ts', { document: { documentElement: {} } });
+  await fullscreen.requestWebFullscreen();
+});

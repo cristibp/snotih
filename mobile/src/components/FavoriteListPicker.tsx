@@ -4,11 +4,9 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
-  View,
-  ScrollView,
   ActivityIndicator,
 } from 'react-native';
+import { TouchableOpacity, View, ScrollView } from '../compat/layout';
 import { FavoriteList } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
 

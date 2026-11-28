@@ -2,12 +2,10 @@ import React from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import { useGlobalSignals } from '../hooks/useGlobalSignals';
 import { GlobalMarketSignal, SignalImpact } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage, { readStoredValue } from '../services/storage';
 import { ThemeColors, blackColors, lightColors } from './colors';
 
 export type ThemeMode = 'light' | 'black';
@@ -22,19 +22,9 @@ const ThemeContext = createContext<ThemeContextType>({
   setTheme: () => {},
 });
 
-// Check if localStorage is available synchronously (e.g. web environment)
+// Restore the web theme before the first frame; native loads it asynchronously.
 function getInitialTheme(): ThemeMode {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-      if (stored === 'light' || stored === 'black') {
-        return stored;
-      }
-    }
-  } catch (e) {
-    // Ignore storage read error
-  }
-  return 'light';
+  return readStoredValue(THEME_STORAGE_KEY) === 'black' ? 'black' : 'light';
 }
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -60,15 +50,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setTheme = (newTheme: ThemeMode) => {
     setThemeState(newTheme);
-    // Persist synchronously to localStorage if on web
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(THEME_STORAGE_KEY, newTheme);
-      }
-    } catch (e) {
-      // Ignore
-    }
-    // Persist to AsyncStorage
     AsyncStorage.setItem(THEME_STORAGE_KEY, newTheme).catch((err) => {
       console.warn('Failed to save theme to AsyncStorage:', err);
     });

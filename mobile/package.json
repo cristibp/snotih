@@ -12,11 +12,18 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:web": "expo export --platform web --output-dir dist --clear && npm run check:web",
+    "check:web": "node scripts/check-web-compat.js",
+    "preview:web": "node scripts/serve-web.js",
+    "test:compat": "node scripts/build-web-polyfills.js && node --test tests/compatibility.test.cjs",
+    "test:web": "playwright test",
+    "verify:web": "npm run typecheck && npm run test:compat && npm run build:web && npm run test:web"
   },
   "dependencies": {
     "@expo/metro-runtime": "~3.2.3",
     "@react-native-async-storage/async-storage": "^3.1.1",
+    "core-js": "^3.51.0",
     "expo": "~51.0.0",
     "expo-constants": "~16.0.0",
     "expo-dev-client": "~4.0.29",
@@ -27,11 +34,20 @@
     "react-native": "0.74.0",
     "react-native-chart-kit": "^6.12.0",
     "react-native-svg": "15.2.0",
-    "react-native-web": "~0.19.10"
+    "react-native-web": "~0.19.10",
+    "regenerator-runtime": "^0.14.1",
+    "resize-observer-polyfill": "^1.5.1",
+    "whatwg-fetch": "^3.6.20"
   },
   "devDependencies": {
     "@babel/core": "^7.24.0",
+    "@babel/plugin-transform-class-properties": "^7.29.7",
+    "@babel/plugin-transform-runtime": "^7.29.7",
+    "@babel/preset-env": "^7.29.14",
+    "@playwright/test": "^1.65.1",
     "@types/react": "~18.2.0",
+    "acorn": "^8.19.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.5.4"
   },
   "private": true

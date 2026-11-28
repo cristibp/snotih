@@ -2,12 +2,10 @@ import React from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import { useYieldCurve } from '../hooks/useYieldCurve';
 import { RecessionRegime, SteepeningType } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';

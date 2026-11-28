@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="%LANG_ISO_CODE%">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>%WEB_TITLE%</title>
+    <style>
+      html, body, #root { width: 100%; height: 100%; margin: 0; }
+      body { overflow: hidden; font-family: Arial, sans-serif; }
+      #root { display: flex; display: -webkit-flex; }
+      #startup-status { position: fixed; z-index: 10000; top: 0; right: 0; bottom: 0; left: 0; padding: 32px; background: #f8fafc; color: #0f172a; }
+      #startup-help { display: none; }
+      #startup-status a, #startup-status button { margin: 12px 12px 0 0; font-size: 16px; }
+    </style>
+  </head>
+  <body>
+    <div id="startup-status" role="status">
+      <h1>Snotih</h1>
+      <p id="startup-message">Loading…</p>
+      <div id="startup-help">
+        <button onclick="window.location.reload()">Reload</button>
+        <a href="./compatibility.html">Browser compatibility details</a>
+      </div>
+      <noscript>Enable JavaScript in your browser to open the app.</noscript>
+    </div>
+    <div id="root"></div>
+    <script>
+      (function () {
+        var ready = false;
+        function showFailure() {
+          if (ready) return;
+          document.getElementById('startup-message').textContent = 'The app could not start. Check your connection, then reload. Browser compatibility details can help diagnose this problem.';
+          document.getElementById('startup-help').style.display = 'block';
+        }
+        var timer = window.setTimeout(showFailure, 20000);
+        window.addEventListener('error', showFailure, true);
+        window.addEventListener('unhandledrejection', showFailure);
+        window.__snotihReady = function () {
+          ready = true;
+          window.clearTimeout(timer);
+          window.removeEventListener('error', showFailure, true);
+          window.removeEventListener('unhandledrejection', showFailure);
+          document.getElementById('startup-status').style.display = 'none';
+        };
+      }());
+    </script>
+    <!-- Must precede Expo's injected app scripts, including Metro's bootstrap. -->
+    <script src="./compat-polyfills.js"></script>
+  </body>
+</html>

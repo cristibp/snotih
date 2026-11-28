@@ -1,0 +1,218 @@
+const { test, expect } = require('@playwright/test');
+
+async function mockApi(page, { authenticated = false, brokenHistory = false } = {}) {
+  const requests = [];
+  const symbols = ['AAPL', 'MSFT', 'NVDA', 'SPY'];
+  const date = new Date().toISOString().slice(0, 10);
+  const rates = { date, eurRonBnr: 5.1, eurUsdYahoo: 1.15, ronEur: 1 / 5.1 };
+  const candles = Array.from({ length: 12 }, (_, i) => ({
+    timestamp: Math.floor(Date.now() / 1000) - (12 - i) * 300,
+    open: 200 + i, close: 201 + i, high: 202 + i, low: 199 + i, volume: 1000 + i,
+  }));
+  await page.route('https://snoti.onrender.com/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    requests.push({ path: url.pathname, authorization: request.headers().authorization });
+    let status = 200;
+    let body = {};
+    const headers = {
+      'access-control-allow-origin': 'http://127.0.0.1:4173',
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+    };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (url.pathname === '/api/auth/me') {
+      status = authenticated ? 200 : 401;
+      body = authenticated ? { email: 'compatibility@example.test', role: 'user' } : {};
+    } else if (url.pathname === '/api/auth/logout') authenticated = false;
+    else if (url.pathname === '/api/rates') body = rates;
+    else if (url.pathname === '/api/history') body = brokenHistory ? {} : [rates, rates];
+    else if (url.pathname === '/api/stats') body = [];
+    else if (url.pathname === '/api/favorites/lists') body = {
+      version: 1, defaultListId: 'test-list', lists: [{
+        id: 'test-list', name: 'Compatibility', symbols,
+        createdAt: date, updatedAt: date, color: '#3B82F6', icon: '📊',
+      }, {
+        id: 'reserve-list', name: 'Reserve', symbols: ['AAPL'],
+        createdAt: date, updatedAt: date, color: '#3B82F6', icon: '📊',
+      }],
+    };
+    else if (url.pathname === '/api/watchlist/symbols') body = { symbols: [{ symbol: 'AAPL', name: 'Apple' }, { symbol: 'MSFT', name: 'Microsoft' }] };
+    else if (url.pathname === '/api/watchlist/quotes') body = {
+      timestamp: new Date().toISOString(), total: symbols.length,
+      quotes: Object.fromEntries(symbols.map(symbol => [symbol, {
+        symbol, name: symbol, price: 212, change: 2, changePercent: 1,
+        high: 213, low: 199, open: 200, previousClose: 210, currency: 'USD',
+        timestamp: Math.floor(Date.now() / 1000), source: 'yahoo',
+      }])),
+    };
+    else if (url.pathname.startsWith('/api/watchlist/history/')) body = {
+      symbol: url.pathname.split('/').pop(), currency: 'USD', range: url.searchParams.get('range'),
+      interval: url.searchParams.get('interval'), candles, previousClose: 210,
+    };
+    // Optional data panels must also survive an unavailable API.
+    else status = 503;
+    return route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  return requests;
+}
+
+async function simulateLegacyCapabilities(page, { blockedStorage = false } = {}) {
+  await page.addInitScript(({ blockedStorage }) => {
+    // Exercise fallbacks, not an emulation of an old JS/CSS engine.
+    for (const name of ['Promise', 'Map', 'Set', 'WeakMap', 'WeakSet', 'fetch', 'URL', 'URLSearchParams', 'ResizeObserver', 'Proxy']) {
+      Object.defineProperty(window, name, { value: undefined, configurable: true, writable: true });
+    }
+    Object.assign = undefined;
+    Object.values = undefined;
+    Object.entries = undefined;
+    // Playwright's own page observer uses Array.from before scripts load. Its
+    // absence is tested separately in the isolated polyfill test instead.
+    if (blockedStorage) Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage blocked'); } });
+
+    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+    Object.defineProperty(Element.prototype, 'scrollHeight', {
+      configurable: true,
+      get() {
+        if (this.style?.rowGap === '1px' && this.style.visibility === 'hidden') return 2;
+        return descriptor.get.call(this);
+      },
+    });
+    document.addEventListener('DOMContentLoaded', () => {
+      const css = document.createElement('style');
+      css.textContent = '* { gap: 0 !important; row-gap: 0 !important; column-gap: 0 !important; }';
+      document.head.appendChild(css);
+      for (const name of ['requestFullscreen', 'webkitRequestFullscreen', 'mozRequestFullScreen', 'msRequestFullscreen']) {
+        document.documentElement[name] = undefined;
+      }
+    });
+  }, { blockedStorage });
+}
+
+for (const legacy of [false, true]) {
+  test(`login renders with correct spacing (${legacy ? 'missing APIs' : 'modern browser'})`, async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await mockApi(page);
+    if (legacy) await simulateLegacyCapabilities(page);
+    await page.goto('/');
+    const label = page.getByText('Sign in with Google', { exact: true });
+    await expect(label).toBeVisible();
+    await expect(page.locator('#startup-status')).toBeHidden();
+    const spacing = await label.evaluate(element => {
+      const before = element.previousElementSibling.getBoundingClientRect();
+      return element.getBoundingClientRect().left - before.right;
+    });
+    expect(spacing).toBeCloseTo(10, 0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('legacy startup restores APIs and supports auth, charts, resize, theme and logout', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const requests = await mockApi(page, { authenticated: true });
+  await simulateLegacyCapabilities(page);
+  await page.goto('/#session_token=compat-test-token');
+  await expect(page.getByLabel('Sign out')).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  expect(requests.some(request => request.path === '/api/auth/me' && request.authorization === 'Bearer compat-test-token')).toBeTruthy();
+  expect(await page.evaluate(() => [typeof Promise.allSettled, typeof fetch, typeof URLSearchParams, typeof ResizeObserver])).toEqual(['function', 'function', 'function', 'function']);
+  await page.getByLabel('Comută pe tema neagră').click();
+  await expect(page.getByLabel('Comută pe tema luminoasă')).toBeVisible();
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+  await expect(page.getByText('AAPL', { exact: true }).first()).toBeVisible();
+  await expect.poll(() => page.locator('svg:visible').count()).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect.poll(() => page.locator('svg:visible').first().evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThan(100);
+  await page.reload();
+  await expect(page.getByLabel('Comută pe tema luminoasă')).toBeVisible();
+  await expect(page.getByText('AAPL', { exact: true }).first()).toBeVisible();
+  await page.getByLabel('Sign out').click();
+  await expect(page.getByText('Sign in with Google', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@snotih_session_token'))).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('blocked storage still allows OAuth token use and in-session preferences', async ({ page }) => {
+  const requests = await mockApi(page, { authenticated: true });
+  await simulateLegacyCapabilities(page, { blockedStorage: true });
+  await page.goto('/#session_token=memory-only-token');
+  await expect(page.getByLabel('Sign out')).toBeVisible();
+  expect(requests.some(request => request.authorization === 'Bearer memory-only-token')).toBeTruthy();
+  await page.getByLabel('Comută pe tema neagră').click();
+  await expect(page.getByLabel('Comută pe tema luminoasă')).toBeVisible();
+  await page.getByLabel('Sign out').click();
+  await expect(page.getByText('Sign in with Google', { exact: true })).toBeVisible();
+});
+
+test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+  await simulateLegacyCapabilities(page);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/');
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+  await page.getByText('Comparativ', { exact: true }).click();
+  const comparisonSvg = page.getByTestId('favorites-comparison').locator('svg').first();
+  await expect.poll(() => comparisonSvg.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(400);
+  const initialWidth = await comparisonSvg.evaluate(el => el.getBoundingClientRect().width);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect.poll(() => comparisonSvg.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(initialWidth + 100);
+
+  await page.getByText('Bloomberg', { exact: true }).click();
+  const first = page.getByTestId('bloomberg-tile-AAPL');
+  const second = page.getByTestId('bloomberg-tile-MSFT');
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await expect.poll(async () => {
+    const a = await first.boundingBox();
+    const b = await second.boundingBox();
+    return Math.round(b.x - a.x - a.width);
+  }).toBe(8);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect.poll(async () => {
+    const a = await first.boundingBox();
+    const nextRow = await page.getByTestId('bloomberg-tile-NVDA').boundingBox();
+    return Math.round(nextRow.y - a.y - a.height);
+  }).toBe(12); // 8px gap plus the card's existing 4px bottom margin.
+
+  await page.getByRole('combobox', { name: /Interval actualizare/ }).click();
+  await page.getByText('300s (5m)', { exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Interval actualizare: 300s (5m)' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@watchlist_polling_cadence'))).toBe('300');
+
+  await page.getByLabel('Ecran complet / Kiosk', { exact: true }).click();
+  await expect(page.getByLabel('Ieșire din mod Kiosk')).toBeVisible();
+  await page.getByLabel('Ieșire din mod Kiosk').click();
+  await expect(page.getByLabel('Sign out')).toBeVisible();
+  await page.getByLabel('Deschide configurarea simbolurilor favorite').click();
+  const tab = page.getByTestId('favorite-list-tab-test-list');
+  const nextTab = page.getByTestId('favorite-list-tab-reserve-list');
+  await expect(tab).toBeVisible();
+  await expect.poll(async () => {
+    const a = await tab.boundingBox();
+    const b = await nextTab.boundingBox();
+    return Math.round(b.x - a.x - a.width);
+  }).toBe(6);
+  expect(errors).toEqual([]);
+});
+
+test('bundle load failures show recovery controls without React', async ({ page }) => {
+  await page.route('**/_expo/**/*.js', route => route.abort());
+  await page.goto('/');
+  await expect(page.getByText(/The app could not start/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await page.getByRole('link', { name: 'Browser compatibility details' }).click();
+  await expect(page.locator('#after')).toContainText('ResizeObserver: true');
+});
+
+test('React rendering failures show the error boundary', async ({ page }) => {
+  await mockApi(page, { authenticated: true, brokenHistory: true });
+  await page.goto('/');
+  await expect(page.getByText('The app could not display this screen.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await expect(page.locator('#startup-status')).toBeHidden();
+});

@@ -3,14 +3,12 @@ import {
   ActivityIndicator,
   LayoutChangeEvent,
   Modal,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
-  View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
+import AsyncStorage, { readStoredValue } from '../services/storage';
 import Svg, {
   Circle,
   Defs,
@@ -46,27 +44,11 @@ function isValidTimeframe(value: unknown): value is string {
 }
 
 function readInitialTimeframe(): string {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem(TIMEFRAME_STORAGE_KEY);
-      if (isValidTimeframe(raw)) {
-        return raw;
-      }
-    }
-  } catch {
-    // Ignore storage read error
-  }
-  return '1D';
+  const raw = readStoredValue(TIMEFRAME_STORAGE_KEY);
+  return isValidTimeframe(raw) ? raw : '1D';
 }
 
 function persistTimeframe(tf: string): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(TIMEFRAME_STORAGE_KEY, tf);
-    }
-  } catch {
-    // Ignore web storage write error
-  }
   AsyncStorage.setItem(TIMEFRAME_STORAGE_KEY, tf).catch((err) => {
     console.warn('Failed to save Bloomberg timeframe to AsyncStorage:', err);
   });
@@ -74,13 +56,11 @@ function persistTimeframe(tf: string): void {
 
 function readInitialPinnedMap(): Record<string, string[]> {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem(PINNED_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as Record<string, string[]>;
-        }
+    const raw = readStoredValue(PINNED_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, string[]>;
       }
     }
   } catch {
@@ -91,13 +71,6 @@ function readInitialPinnedMap(): Record<string, string[]> {
 
 function persistPinnedMap(map: Record<string, string[]>): void {
   const serialized = JSON.stringify(map);
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(PINNED_STORAGE_KEY, serialized);
-    }
-  } catch {
-    // Ignore web storage write error
-  }
   AsyncStorage.setItem(PINNED_STORAGE_KEY, serialized).catch((err) => {
     console.warn('Failed to save pinned symbols to AsyncStorage:', err);
   });
@@ -609,6 +582,7 @@ export default function FavoritesBloombergGrid({
     return (
       <View
         key={symbol}
+        testID={`bloomberg-tile-${symbol}`}
         style={[
           styles.tile,
           {
@@ -955,7 +929,6 @@ export default function FavoritesBloombergGrid({
           paddingRight: isKiosk ? 24 : 8,
         },
       ]}
-      onLayout={onLayout}
     >
       {/* Bloomberg Bar Header: Title, Controls, Timeframes, Kiosk Toggle */}
       <View style={styles.topHeader}>
@@ -1254,6 +1227,9 @@ export default function FavoritesBloombergGrid({
       ) : (
         <ScrollView
           style={styles.gridScrollView}
+          // Measure the grid viewport, excluding the outer card's padding/border.
+          // Measuring the outer container overestimated widths and dropped a column.
+          onLayout={onLayout}
           contentContainerStyle={[
             styles.gridContentContainer,
             { paddingLeft, paddingRight },

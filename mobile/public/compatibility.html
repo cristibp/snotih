@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snotih browser compatibility</title>
+  <style>body{font:16px Arial,sans-serif;max-width:760px;margin:24px;padding:8px;color:#0f172a}pre{white-space:pre-wrap;word-wrap:break-word;background:#f1f5f9;padding:16px}a{display:inline-block;margin:12px 0}</style>
+</head>
+<body>
+  <h1>Browser compatibility</h1>
+  <p>These details contain browser capabilities only. They do not include your account or session token.</p>
+  <pre id="before">JavaScript is disabled or unavailable.</pre>
+  <pre id="after"></pre>
+  <a href="./">Return to Snotih</a>
+  <script>
+    function capabilities() {
+      var persistentStorage = false;
+      try {
+        window.localStorage.setItem('__snotih_compat_probe', '1');
+        window.localStorage.removeItem('__snotih_compat_probe');
+        persistentStorage = true;
+      } catch (error) {}
+      return 'Browser: ' + navigator.userAgent + '\n' +
+        'Promise: ' + (typeof Promise !== 'undefined') + '\n' +
+        'Promise.allSettled: ' + (typeof Promise !== 'undefined' && typeof Promise.allSettled === 'function') + '\n' +
+        'Map: ' + (typeof Map !== 'undefined') + '\n' +
+        'fetch: ' + (typeof window.fetch === 'function') + '\n' +
+        'URLSearchParams: ' + (typeof URLSearchParams !== 'undefined') + '\n' +
+        'ResizeObserver: ' + (typeof ResizeObserver !== 'undefined') + '\n' +
+        'Persistent storage: ' + persistentStorage;
+    }
+    document.getElementById('before').textContent = 'Before compatibility layer\n' + capabilities();
+  </script>
+  <script src="./compat-polyfills.js"></script>
+  <script>document.getElementById('after').textContent = 'After compatibility layer\n' + capabilities();</script>
+</body>
+</html>

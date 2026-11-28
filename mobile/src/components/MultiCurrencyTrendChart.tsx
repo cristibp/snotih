@@ -1,5 +1,11 @@
 import React, { useState, useMemo } from 'react';
-import { LayoutChangeEvent, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  LayoutChangeEvent,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+} from 'react-native';
+import { View } from '../compat/layout';
 import Svg, { Line, Path, Circle, Text as SvgText, Rect, G } from 'react-native-svg';
 import { TrendPoint30Days } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';

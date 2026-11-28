@@ -10,3 +10,6 @@ web-build
 .env
 android
 ios
+/public/compat-polyfills.js
+/playwright-report/
+/test-results/

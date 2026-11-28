@@ -1,5 +1,10 @@
 import React from 'react';
-import { StyleSheet, Text, View, ActivityIndicator } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  ActivityIndicator,
+} from 'react-native';
+import { View } from '../compat/layout';
 import { BnrPredictorResult, IntradayAverageResult, MoneyMarketData } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
 import MultiCurrencyTrendChart from './MultiCurrencyTrendChart';

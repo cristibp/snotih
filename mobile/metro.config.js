@@ -9,4 +9,14 @@ try {
 
 const config = getDefaultConfig(__dirname);
 
+// Metro itself uses Map before application modules can install polyfills. Build
+// a standalone, ES5 script loaded synchronously by public/index.html first.
+require('./scripts/build-web-polyfills')();
+
+config.transformer.minifierConfig = {
+  ...config.transformer.minifierConfig,
+  ecma: 5,
+  output: { ...config.transformer.minifierConfig?.output, ecma: 5 },
+};
+
 module.exports = config;

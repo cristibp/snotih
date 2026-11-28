@@ -1,5 +1,9 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+} from 'react-native';
+import { TouchableOpacity, View } from '../compat/layout';
 import Svg, { Path } from 'react-native-svg';
 import { CandlePoint, MarketQuote } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';

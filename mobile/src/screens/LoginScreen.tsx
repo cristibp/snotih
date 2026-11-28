@@ -1,5 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+} from 'react-native';
+import { TouchableOpacity, View } from '../compat/layout';
 import { useTheme } from '../theme/ThemeContext';
 
 const API_BASE_URL = 'https://snoti.onrender.com';

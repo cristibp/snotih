@@ -13,60 +13,30 @@ export function isWebFullscreenActive(): boolean {
   );
 }
 
+function callFullscreenMethod(target: any, methods: string[]): Promise<void> {
+  const method = methods.find((name) => typeof target[name] === 'function');
+  if (!method) return Promise.resolve();
+  try {
+    // Older implementations return void; newer ones return a Promise.
+    return Promise.resolve(target[method]()).then(() => {}, () => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
 export function requestWebFullscreen(): Promise<void> {
   if (typeof document === 'undefined') return Promise.resolve();
-  const docEl = document.documentElement as any;
-
-  if (docEl.requestFullscreen) {
-    return docEl.requestFullscreen().catch(() => {});
-  }
-  if (docEl.webkitRequestFullscreen) {
-    try {
-      docEl.webkitRequestFullscreen();
-    } catch (e) {}
-    return Promise.resolve();
-  }
-  if (docEl.mozRequestFullScreen) {
-    try {
-      docEl.mozRequestFullScreen();
-    } catch (e) {}
-    return Promise.resolve();
-  }
-  if (docEl.msRequestFullscreen) {
-    try {
-      docEl.msRequestFullscreen();
-    } catch (e) {}
-    return Promise.resolve();
-  }
-  return Promise.resolve();
+  return callFullscreenMethod(document.documentElement, [
+    'requestFullscreen', 'webkitRequestFullscreen', 'mozRequestFullScreen', 'msRequestFullscreen',
+  ]);
 }
 
 export function exitWebFullscreen(): Promise<void> {
   if (typeof document === 'undefined') return Promise.resolve();
-  const doc = document as any;
-
   if (isWebFullscreenActive()) {
-    if (doc.exitFullscreen) {
-      return doc.exitFullscreen().catch(() => {});
-    }
-    if (doc.webkitExitFullscreen) {
-      try {
-        doc.webkitExitFullscreen();
-      } catch (e) {}
-      return Promise.resolve();
-    }
-    if (doc.mozCancelFullScreen) {
-      try {
-        doc.mozCancelFullScreen();
-      } catch (e) {}
-      return Promise.resolve();
-    }
-    if (doc.msExitFullscreen) {
-      try {
-        doc.msExitFullscreen();
-      } catch (e) {}
-      return Promise.resolve();
-    }
+    return callFullscreenMethod(document, [
+      'exitFullscreen', 'webkitExitFullscreen', 'mozCancelFullScreen', 'msExitFullscreen',
+    ]);
   }
   return Promise.resolve();
 }

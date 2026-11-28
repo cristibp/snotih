@@ -1,5 +1,5 @@
 import * as Device from 'expo-device';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './storage';
 
 export type DeviceProfile = 'allview' | 'phone' | 'tablet' | 'desktop';
 export type DeviceOverride = 'auto' | 'allview' | 'phone' | 'tablet' | 'desktop';
@@ -144,12 +144,6 @@ export function resolveDeviceProfile(
  */
 export async function loadDeviceOverride(): Promise<DeviceOverride> {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const stored = window.localStorage.getItem(DEVICE_OVERRIDE_STORAGE_KEY);
-      if (stored === 'auto' || stored === 'allview' || stored === 'phone' || stored === 'tablet' || stored === 'desktop') {
-        return stored;
-      }
-    }
     const val = await AsyncStorage.getItem(DEVICE_OVERRIDE_STORAGE_KEY);
     if (val === 'auto' || val === 'allview' || val === 'phone' || val === 'tablet' || val === 'desktop') {
       return val;
@@ -165,9 +159,6 @@ export async function loadDeviceOverride(): Promise<DeviceOverride> {
  */
 export async function saveDeviceOverride(override: DeviceOverride): Promise<void> {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(DEVICE_OVERRIDE_STORAGE_KEY, override);
-    }
     await AsyncStorage.setItem(DEVICE_OVERRIDE_STORAGE_KEY, override);
   } catch (e) {
     console.warn('Nu s-a putut salva device override:', e);

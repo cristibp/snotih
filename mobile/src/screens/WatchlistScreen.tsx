@@ -1,13 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
-  View,
 } from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import FavoriteCard from '../components/FavoriteCard';
 import FavoriteListPicker from '../components/FavoriteListPicker';
 import FavoritesBloombergGrid from '../components/FavoritesBloombergGrid';

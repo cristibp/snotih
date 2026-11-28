@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../services/storage';
 import { fetchWatchlistQuotes } from '../api/client';
 import { MarketQuote } from '../api/types';
 
