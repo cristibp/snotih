@@ -14,6 +14,7 @@ function load(file, globals = {}) {
 }
 const { createWebStorage } = load('src/services/storage.web.ts');
 const { gapSpacing } = load('src/compat/gapSpacing.ts');
+const { get52WeekSummary } = load('src/services/bloomberg52Week.ts');
 
 test('web compilation preserves Set and Map iteration', () => {
   const babel = require('@babel/core');
@@ -106,4 +107,27 @@ test('fullscreen handles void returns, rejected promises and synchronous throws'
   }
   const fullscreen = load('src/services/fullscreen.ts', { document: { documentElement: {} } });
   await fullscreen.requestWebFullscreen();
+});
+
+test('52-week Bloomberg summary computes range and % vs lowest price', () => {
+  const normal = get52WeekSummary({ price: 212, fiftyTwoWeekLow: 150, fiftyTwoWeekHigh: 250 });
+  assert.equal(normal.rangeLabel, '52W: 150.0 - 250.0');
+  assert.equal(normal.pctVsLowLabel, '+41.3% vs L');
+  assert.equal(normal.isAtOrAboveLow, true);
+
+  const lowPrice = get52WeekSummary({ price: 8.5, fiftyTwoWeekLow: 5, fiftyTwoWeekHigh: 9.75 });
+  assert.equal(lowPrice.rangeLabel, '52W: 5.00 - 9.75');
+  assert.equal(lowPrice.pctVsLowLabel, '+70.0% vs L');
+
+  const belowLow = get52WeekSummary({ price: 98, fiftyTwoWeekLow: 100, fiftyTwoWeekHigh: 140 });
+  assert.equal(belowLow.pctVsLowLabel, '-2.0% vs L');
+  assert.equal(belowLow.isAtOrAboveLow, false);
+
+  const atLow = get52WeekSummary({ price: 100, fiftyTwoWeekLow: 100, fiftyTwoWeekHigh: 140 });
+  assert.equal(atLow.pctVsLowLabel, '0.0% vs L');
+  assert.equal(atLow.isAtOrAboveLow, true);
+
+  const missing = get52WeekSummary({ price: 212 });
+  assert.equal(missing.rangeLabel, '52W: —');
+  assert.equal(missing.pctVsLowLabel, null);
 });

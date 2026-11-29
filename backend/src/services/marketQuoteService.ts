@@ -14,14 +14,38 @@ interface CacheEntry {
   cachedAt: number;
 }
 
+interface Range52Week {
+  fiftyTwoWeekHigh: number | null;
+  fiftyTwoWeekLow: number | null;
+}
+
+interface Range52WeekCacheEntry {
+  data: Range52Week;
+  expiresAt: number;
+}
+
+const RANGE_52W_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const RANGE_52W_RETRY_TTL_MS = 5 * 60 * 1000;
+
 // In-memory cache pentru cotatii
 const quoteMemoryCache = new Map<string, CacheEntry>();
+const range52WeekCache = new Map<string, Range52WeekCacheEntry>();
+const range52WeekPending = new Map<string, Promise<Range52Week>>();
+
+function parsePositiveMetric(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
 
 /**
  * Reseteaza cache-ul din memorie (util pentru teste)
  */
 export function resetQuoteCache(): void {
   quoteMemoryCache.clear();
+  range52WeekCache.clear();
+}
+
+export function reset52WeekRangeCache(): void {
+  range52WeekCache.clear();
 }
 
 /**
@@ -112,6 +136,15 @@ export async function fetchYahooQuote(symbol: string): Promise<MarketQuote | nul
     const timestamp = meta.regularMarketTime ? meta.regularMarketTime * 1000 : Date.now();
     const currency = meta.currency || (cleanSym.includes('.') ? 'EUR' : 'USD');
     const name = meta.shortName || meta.longName || cleanSym;
+    const fiftyTwoWeekHigh = parsePositiveMetric(meta.fiftyTwoWeekHigh);
+    const fiftyTwoWeekLow = parsePositiveMetric(meta.fiftyTwoWeekLow);
+
+    if (fiftyTwoWeekHigh !== null || fiftyTwoWeekLow !== null) {
+      range52WeekCache.set(cleanSym, {
+        data: { fiftyTwoWeekHigh, fiftyTwoWeekLow },
+        expiresAt: Date.now() + RANGE_52W_CACHE_TTL_MS,
+      });
+    }
 
     return {
       symbol: cleanSym,
@@ -123,6 +156,8 @@ export async function fetchYahooQuote(symbol: string): Promise<MarketQuote | nul
       low,
       open,
       previousClose,
+      fiftyTwoWeekHigh,
+      fiftyTwoWeekLow,
       currency,
       timestamp,
       source: 'yahoo',
@@ -130,6 +165,63 @@ export async function fetchYahooQuote(symbol: string): Promise<MarketQuote | nul
   } catch (err) {
     return null;
   }
+}
+
+/**
+ * Fetches and caches 52-week high & low from Yahoo Finance chart metadata when
+ * the primary quote provider (e.g. Finnhub /quote) does not include them.
+ */
+export async function get52WeekRange(symbol: string): Promise<Range52Week> {
+  const cleanSym = symbol.trim().toUpperCase();
+  if (!cleanSym) {
+    return { fiftyTwoWeekHigh: null, fiftyTwoWeekLow: null };
+  }
+
+  const now = Date.now();
+  const cached = range52WeekCache.get(cleanSym);
+  if (cached && now < cached.expiresAt) {
+    return cached.data;
+  }
+
+  const inFlight = range52WeekPending.get(cleanSym);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const request = (async (): Promise<Range52Week> => {
+    try {
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSym)}?interval=1d&range=1d`;
+      const res = await axios.get(url, {
+        timeout: watchlistConfig.httpTimeoutMs + 2000,
+        headers: HTTP_HEADERS,
+      });
+      const meta = res.data?.chart?.result?.[0]?.meta;
+      if (!meta) {
+        throw new Error('Missing chart metadata');
+      }
+      const data: Range52Week = {
+        fiftyTwoWeekHigh: parsePositiveMetric(meta.fiftyTwoWeekHigh),
+        fiftyTwoWeekLow: parsePositiveMetric(meta.fiftyTwoWeekLow),
+      };
+      range52WeekCache.set(cleanSym, {
+        data,
+        expiresAt: Date.now() + RANGE_52W_CACHE_TTL_MS,
+      });
+      return data;
+    } catch {
+      const data = cached?.data ?? { fiftyTwoWeekHigh: null, fiftyTwoWeekLow: null };
+      range52WeekCache.set(cleanSym, {
+        data,
+        expiresAt: Date.now() + RANGE_52W_RETRY_TTL_MS,
+      });
+      return data;
+    } finally {
+      range52WeekPending.delete(cleanSym);
+    }
+  })();
+
+  range52WeekPending.set(cleanSym, request);
+  return request;
 }
 
 /**
@@ -159,7 +251,17 @@ export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = 
 
   // 4. Daca am obtinut o cotatie valida, o salvam in cache
   if (quote) {
-    quote = { ...quote, ...await getPriceEarnings(cleanSym) };
+    const needs52Week =
+      quote.fiftyTwoWeekHigh === undefined && quote.fiftyTwoWeekLow === undefined;
+    const [fundamentals, range52Week] = await Promise.all([
+      getPriceEarnings(cleanSym),
+      needs52Week ? get52WeekRange(cleanSym) : Promise.resolve(null),
+    ]);
+    quote = {
+      ...quote,
+      ...fundamentals,
+      ...(range52Week ?? {}),
+    };
     quoteMemoryCache.set(cleanSym, {
       quote,
       cachedAt: now,

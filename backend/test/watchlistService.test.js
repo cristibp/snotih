@@ -13,6 +13,7 @@ const {
   fetchWatchlistCandles,
   resetHistoryCache,
 } = require('../dist/services/marketHistoryService');
+const { watchlistConfig } = require('../dist/config/watchlistConfig');
 const { resetFundamentalsCache } = require('../dist/services/marketFundamentalsService');
 
 test('parseWatchlistCsv correctly extracts symbols from Yahoo Finance CSV export and plain tickers', () => {
@@ -221,5 +222,116 @@ test('searchMarketSymbols returns deduplicated normalized metadata and caches re
   } finally {
     axios.get = originalAxiosGet;
     resetSearchCache();
+  }
+});
+
+test('Yahoo quote extracts fiftyTwoWeekHigh and fiftyTwoWeekLow without extra requests', async () => {
+  resetQuoteCache();
+  resetFundamentalsCache();
+  const originalAxiosGet = axios.get;
+  const originalApiKey = watchlistConfig.finnhubApiKey;
+  watchlistConfig.finnhubApiKey = '';
+  let chartCalls = 0;
+
+  axios.get = async (url) => {
+    if (url.includes('/fundamentals-timeseries/')) {
+      return { data: { timeseries: { result: [], error: null } } };
+    }
+    chartCalls += 1;
+    return {
+      data: {
+        chart: {
+          result: [
+            {
+              meta: {
+                regularMarketPrice: 220,
+                chartPreviousClose: 215,
+                regularMarketDayHigh: 222,
+                regularMarketDayLow: 218,
+                regularMarketDayOpen: 219,
+                fiftyTwoWeekHigh: 250.5,
+                fiftyTwoWeekLow: 160.25,
+                currency: 'USD',
+              },
+            },
+          ],
+        },
+      },
+    };
+  };
+
+  try {
+    const quote = await getQuoteForSymbol('AAPL');
+    assert.equal(quote.source, 'yahoo');
+    assert.equal(quote.fiftyTwoWeekHigh, 250.5);
+    assert.equal(quote.fiftyTwoWeekLow, 160.25);
+    assert.equal(chartCalls, 1);
+  } finally {
+    axios.get = originalAxiosGet;
+    watchlistConfig.finnhubApiKey = originalApiKey;
+    resetQuoteCache();
+    resetFundamentalsCache();
+  }
+});
+
+test('Finnhub quote populates and caches 52-week range from Yahoo chart metadata and survives outages', async () => {
+  resetQuoteCache();
+  resetFundamentalsCache();
+  const originalAxiosGet = axios.get;
+  const originalApiKey = watchlistConfig.finnhubApiKey;
+  watchlistConfig.finnhubApiKey = 'test-finnhub-key';
+  let chartCalls = 0;
+
+  axios.get = async (url) => {
+    if (url.includes('finnhub.io/api/v1/quote')) {
+      return { data: { c: 210, d: 2, dp: 0.96, h: 212, l: 207, o: 208, pc: 208, t: 1700000000 } };
+    }
+    if (url.includes('/fundamentals-timeseries/')) {
+      return { data: { timeseries: { result: [], error: null } } };
+    }
+    chartCalls += 1;
+    if (url.includes('FAIL52W')) {
+      throw new Error('Yahoo unavailable');
+    }
+    return {
+      data: {
+        chart: {
+          result: [
+            {
+              meta: {
+                fiftyTwoWeekHigh: 240,
+                fiftyTwoWeekLow: 150,
+              },
+            },
+          ],
+        },
+      },
+    };
+  };
+
+  try {
+    const q1 = await getQuoteForSymbol('MSFT');
+    assert.equal(q1.source, 'finnhub');
+    assert.equal(q1.fiftyTwoWeekHigh, 240);
+    assert.equal(q1.fiftyTwoWeekLow, 150);
+    assert.equal(chartCalls, 1);
+
+    // Force quote refresh reuses cached 52-week range instead of hitting Yahoo again
+    const q2 = await getQuoteForSymbol('MSFT', true);
+    assert.equal(q2.fiftyTwoWeekHigh, 240);
+    assert.equal(q2.fiftyTwoWeekLow, 150);
+    assert.equal(chartCalls, 1);
+
+    // Yahoo outage degrades 52-week fields to null without failing the live Finnhub quote
+    const qOutage = await getQuoteForSymbol('FAIL52W');
+    assert.equal(qOutage.price, 210);
+    assert.equal(qOutage.error, undefined);
+    assert.equal(qOutage.fiftyTwoWeekHigh, null);
+    assert.equal(qOutage.fiftyTwoWeekLow, null);
+  } finally {
+    axios.get = originalAxiosGet;
+    watchlistConfig.finnhubApiKey = originalApiKey;
+    resetQuoteCache();
+    resetFundamentalsCache();
   }
 });

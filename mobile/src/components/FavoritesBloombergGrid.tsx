@@ -27,6 +27,7 @@ import {
   NEXT_BLOOMBERG_SORT_MODE,
   sortBloombergFavorites,
 } from '../services/bloombergSort';
+import { get52WeekSummary } from '../services/bloomberg52Week';
 import { useTheme } from '../theme/ThemeContext';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
@@ -461,6 +462,7 @@ export default function FavoritesBloombergGrid({
 
     const dayLow = quote?.low ?? 0;
     const dayHigh = quote?.high ?? 0;
+    const week52 = get52WeekSummary(quote, price);
 
     // Dimensiuni grafic SVG (mai inalt in modul Kiosk pentru vizibilitate sporita)
     const svgWidth = Math.max(cardWidth - 16, 120);
@@ -895,6 +897,38 @@ export default function FavoritesBloombergGrid({
               </Text>
             </View>
           )}
+        </View>
+
+        {/* 52-Week High & Low + % vs 52-Week Low */}
+        <View
+          testID={`bloomberg-52w-${symbol}`}
+          style={styles.week52Row}
+          accessibilityLabel={week52.accessibilityLabel}
+        >
+          <Text style={[styles.week52RangeText, { color: colors.textMuted }]} numberOfLines={1}>
+            {week52.rangeLabel}
+          </Text>
+          {week52.pctVsLowLabel ? (
+            <View
+              style={[
+                styles.week52PctPill,
+                {
+                  backgroundColor: week52.isAtOrAboveLow
+                    ? 'rgba(16, 185, 129, 0.14)'
+                    : 'rgba(239, 68, 68, 0.14)',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.week52PctText,
+                  { color: week52.isAtOrAboveLow ? '#10B981' : '#EF4444' },
+                ]}
+              >
+                {week52.pctVsLowLabel}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Card Footer: Day Low / Day High / Details link */}
@@ -1679,6 +1713,28 @@ const styles = StyleSheet.create({
   rangeLabelText: {
     fontSize: 8,
     fontWeight: '600',
+  },
+  week52Row: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+    marginBottom: 1,
+  },
+  week52RangeText: {
+    fontSize: 9,
+    fontWeight: '600',
+  },
+  week52PctPill: {
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  week52PctText: {
+    fontSize: 9,
+    fontWeight: '700',
   },
   tileFooter: {
     flexDirection: 'row',

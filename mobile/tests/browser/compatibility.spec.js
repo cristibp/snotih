@@ -52,7 +52,8 @@ async function mockApi(page, { authenticated = false, brokenHistory = false } = 
       timestamp: new Date().toISOString(), total: symbols.length,
       quotes: Object.fromEntries(symbols.map(symbol => [symbol, {
         symbol, name: symbol, price: 212, change: 2, changePercent: 1,
-        high: 213, low: 199, open: 200, previousClose: 210, currency: 'USD',
+        high: 213, low: 199, open: 200, previousClose: 210,
+        fiftyTwoWeekHigh: 250, fiftyTwoWeekLow: 150, currency: 'USD',
         timestamp: Math.floor(Date.now() / 1000), source: 'yahoo',
       }])),
     };
@@ -176,6 +177,8 @@ test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', 
   const second = page.getByTestId('bloomberg-tile-MSFT');
   await expect(first).toBeVisible();
   await expect(second).toBeVisible();
+  await expect(page.getByTestId('bloomberg-52w-AAPL')).toContainText('52W: 150.0 - 250.0');
+  await expect(page.getByTestId('bloomberg-52w-AAPL')).toContainText('+41.3% vs L');
   await expect.poll(async () => {
     const a = await first.boundingBox();
     const b = await second.boundingBox();
