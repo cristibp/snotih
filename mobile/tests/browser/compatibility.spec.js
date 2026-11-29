@@ -290,6 +290,18 @@ test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', 
   await expect(page.getByRole('button', { name: /Sortare Top Gainers/ })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('gainers');
 
+  await page.getByRole('button', { name: /Sortare Top Gainers/ }).click();
+  await expect(page.getByRole('button', { name: /Sortare Top Losers/ })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('losers');
+
+  await page.getByRole('button', { name: /Sortare Top Losers/ }).click();
+  await expect(page.getByRole('button', { name: /Sortare % față de minim 52W/ })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('near52Low');
+
+  await page.getByRole('button', { name: /Sortare % față de minim 52W/ }).click();
+  await expect(page.getByRole('button', { name: /Sortare implicită/ })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('neutral');
+
   await page.getByLabel('Ecran complet / Kiosk', { exact: true }).click();
   await expect(page.getByLabel('Ieșire din mod Kiosk')).toBeVisible();
   await page.getByLabel('Ieșire din mod Kiosk').click();

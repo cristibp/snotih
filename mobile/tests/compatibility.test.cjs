@@ -4,19 +4,33 @@ const fs = require('fs');
 const vm = require('vm');
 const ts = require('typescript');
 
+const path = require('path');
+
 function load(file, globals = {}) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, console, ...globals }, { filename: file });
+  const localRequire = (specifier) => {
+    if (specifier.startsWith('.')) {
+      const resolved = path.resolve(path.dirname(file), specifier);
+      const tsFile = fs.existsSync(`${resolved}.ts`) ? `${resolved}.ts` : resolved;
+      return load(tsFile, globals);
+    }
+    return require(specifier);
+  };
+  vm.runInNewContext(code, { exports, require: localRequire, console, ...globals }, { filename: file });
   return exports;
 }
 const { createWebStorage } = load('src/services/storage.web.ts');
 const { gapSpacing } = load('src/compat/gapSpacing.ts');
 const { get52WeekSummary } = load('src/services/bloomberg52Week.ts');
 const { getRsi14Summary } = load('src/services/bloombergRsi.ts');
-const { isValidBloombergSortMode, NEXT_BLOOMBERG_SORT_MODE } = load('src/services/bloombergSort.ts');
+const {
+  isValidBloombergSortMode,
+  NEXT_BLOOMBERG_SORT_MODE,
+  sortBloombergFavorites,
+} = load('src/services/bloombergSort.ts');
 
 test('web compilation preserves Set and Map iteration', () => {
   const babel = require('@babel/core');
@@ -163,8 +177,8 @@ test('14-day RSI Bloomberg summary applies color tiers below 40/35/30', () => {
   }
 });
 
-test('Bloomberg sort mode validation and cycling cover neutral, gainers, and losers', () => {
-  for (const mode of ['neutral', 'gainers', 'losers']) {
+test('Bloomberg sort mode validation and cycling cover neutral, gainers, losers, and near52Low', () => {
+  for (const mode of ['neutral', 'gainers', 'losers', 'near52Low']) {
     assert.equal(isValidBloombergSortMode(mode), true);
   }
   for (const invalid of ['', 'invalid', 'NEUTRAL', null, undefined, 123]) {
@@ -172,5 +186,20 @@ test('Bloomberg sort mode validation and cycling cover neutral, gainers, and los
   }
   assert.equal(NEXT_BLOOMBERG_SORT_MODE.neutral, 'gainers');
   assert.equal(NEXT_BLOOMBERG_SORT_MODE.gainers, 'losers');
-  assert.equal(NEXT_BLOOMBERG_SORT_MODE.losers, 'neutral');
+  assert.equal(NEXT_BLOOMBERG_SORT_MODE.losers, 'near52Low');
+  assert.equal(NEXT_BLOOMBERG_SORT_MODE.near52Low, 'neutral');
+
+  const quotes = {
+    AAPL: { price: 141.3, fiftyTwoWeekLow: 100, changePercent: 2.0 }, // +41.3% vs L
+    MSFT: { price: 105.0, fiftyTwoWeekLow: 100, changePercent: -1.0 }, // +5.0% vs L
+    NVDA: { price: 99.0, fiftyTwoWeekLow: 100, changePercent: 5.0 }, // -1.0% vs L
+    BROKEN: { price: 100, fiftyTwoWeekLow: 90, error: 'Failed' },
+    NOLOW: { price: 50 },
+  };
+  assert.deepEqual(
+    Array.from(
+      sortBloombergFavorites(['AAPL', 'BROKEN', 'MSFT', 'NOLOW', 'NVDA'], ['AAPL'], quotes, 'near52Low')
+    ),
+    ['NVDA', 'MSFT', 'AAPL', 'BROKEN', 'NOLOW']
+  );
 });

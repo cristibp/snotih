@@ -162,9 +162,15 @@ const SORT_MODE_META: Record<
   },
   losers: {
     label: '▼ Losers',
-    accessibilityLabel: 'Sortare Top Losers. Apasă pentru sortare implicită.',
+    accessibilityLabel: 'Sortare Top Losers. Apasă pentru sortare % față de minim 52W.',
     accentColor: '#EF4444',
     tintBg: 'rgba(239, 68, 68, 0.18)',
+  },
+  near52Low: {
+    label: '▽ % vs L',
+    accessibilityLabel: 'Sortare % față de minim 52W. Apasă pentru sortare implicită.',
+    accentColor: '#F59E0B',
+    tintBg: 'rgba(245, 158, 11, 0.18)',
   },
 };
 
@@ -1098,7 +1104,7 @@ export default function FavoritesBloombergGrid({
             })}
           </View>
 
-          {/* 3-State Sort Button: Neutral (Pinned first) -> Top Gainers -> Top Losers */}
+          {/* 4-State Sort Button: Neutral (Pinned first) -> Top Gainers -> Top Losers -> % vs 52W Low */}
           {(() => {
             const meta = SORT_MODE_META[sortMode];
             return (
