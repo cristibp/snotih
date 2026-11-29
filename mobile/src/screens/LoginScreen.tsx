@@ -261,7 +261,7 @@ const API_BASE_URL = 'https://snoti.onrender.com';
                   <Text style={styles.label}>Username</Text>
                   <TextInput
                     style={styles.input}
-                    placeholder="ex: cristibp"
+                    placeholder=""
                     placeholderTextColor={colors.inputPlaceholder}
                     value={username}
                     onChangeText={setUsername}
