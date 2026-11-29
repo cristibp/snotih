@@ -43,6 +43,7 @@ import { loadWatchlistSymbols } from './services/watchlistCsvLoader';
 import { getQuotesForSymbols, searchMarketSymbols } from './services/marketQuoteService';
 import { fetchWatchlistCandles } from './services/marketHistoryService';
 import { fetchWatchlistVolumeSummary } from './services/marketVolumeService';
+import { getMarketEvents } from './services/marketEventsService';
 import {
   evaluateGlobalSignals,
   sendGlobalSignalsDiscordAlert,
@@ -1213,11 +1214,16 @@ app.get('/api/watchlist/history/:symbol', async (req, res) => {
     const forceRefresh = req.query.refresh === 'true' || req.query.force === 'true';
 
     const includeVolume = req.query.includeVolume === 'true' && (range === '1d' || range === '5d');
-    const [history, volumeSummary] = await Promise.all([
+    const includeEvents = range === '1mo' || range === '1y';
+    const [history, volumeSummary, eventsData] = await Promise.all([
       fetchWatchlistCandles(symbol, range, interval, forceRefresh),
       includeVolume ? fetchWatchlistVolumeSummary(symbol, forceRefresh) : Promise.resolve(undefined),
+      includeEvents ? getMarketEvents(symbol) : Promise.resolve(undefined),
     ]);
-    return res.json(includeVolume ? { ...history, volumeSummary } : history);
+    const response: Record<string, any> = { ...history };
+    if (includeVolume) response.volumeSummary = volumeSummary;
+    if (eventsData && eventsData.events.length > 0) response.events = eventsData.events;
+    return res.json(response);
   } catch (err: any) {
     console.error(`Eroare la /api/watchlist/history/${req.params.symbol}:`, err);
     return res.status(500).json({

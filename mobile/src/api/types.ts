@@ -328,6 +328,17 @@ export interface WatchlistVolumeSummary {
   average5d: number | null;
 }
 
+export interface MarketEvent {
+  type: 'dividend' | 'earnings';
+  date: string; // YYYY-MM-DD
+  /** Dividend amount per share (only for type === 'dividend') */
+  amount?: number;
+  /** Currency of the dividend (e.g. 'USD', 'EUR') */
+  currency?: string;
+  /** Label to display on the chart (e.g. "Div $0.25", "Earnings") */
+  label: string;
+}
+
 export interface WatchlistHistoryResponse {
   symbol: string;
   currency: string;
@@ -336,6 +347,7 @@ export interface WatchlistHistoryResponse {
   candles: CandlePoint[];
   previousClose?: number;
   volumeSummary?: WatchlistVolumeSummary | null;
+  events?: MarketEvent[];
 }
 
 // ─── Global Market Signals (Futures & Forex Pre-Market) ───

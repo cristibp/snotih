@@ -18,7 +18,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 import { fetchWatchlistHistory } from '../api/client';
-import { CandlePoint, MarketQuote, WatchlistVolumeSummary } from '../api/types';
+import { CandlePoint, MarketEvent, MarketQuote, WatchlistVolumeSummary } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
 import WatchlistVolumeMetrics, { formatVolume } from './WatchlistVolumeMetrics';
 
@@ -56,6 +56,7 @@ export default function WatchlistChart({
   const [selectedTf, setSelectedTf] = useState<string>('1D');
   const [candles, setCandles] = useState<CandlePoint[]>([]);
   const [volumeSummary, setVolumeSummary] = useState<WatchlistVolumeSummary | null>(null);
+  const [marketEvents, setMarketEvents] = useState<MarketEvent[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [containerWidth, setContainerWidth] = useState<number>(500);
   const [containerHeight, setContainerHeight] = useState<number>(isKiosk ? 360 : 310);
@@ -75,6 +76,7 @@ export default function WatchlistChart({
       setIsLoading(true);
       setCandles([]);
       setVolumeSummary(null);
+      setMarketEvents([]);
       setTouchIndex(null);
     }
 
@@ -89,6 +91,7 @@ export default function WatchlistChart({
         if (isMounted) {
           setCandles(data.candles || []);
           setVolumeSummary(data.volumeSummary ?? null);
+          setMarketEvents(data.events ?? []);
         }
       })
       .catch((err) => {
@@ -96,6 +99,7 @@ export default function WatchlistChart({
         if (isMounted) {
           setCandles([]);
           setVolumeSummary(null);
+          setMarketEvents([]);
         }
       })
       .finally(() => {
@@ -344,6 +348,31 @@ export default function WatchlistChart({
     if (!pc || pc < minVal || pc > maxVal || minVal === maxVal) return null;
     return paddingTop + plotHeight - ((pc - minVal) / (maxVal - minVal)) * plotHeight;
   }, [quote?.previousClose, minVal, maxVal, paddingTop, plotHeight]);
+
+  // Compute event line positions (dividends & earnings) for 1M and 1Y timeframes
+  const eventLines = useMemo(() => {
+    if (marketEvents.length === 0 || points.length < 2) return [];
+    if (selectedTf !== '1M' && selectedTf !== '1Y') return [];
+
+    const firstTs = points[0].candle.timestamp;
+    const lastTs = points[points.length - 1].candle.timestamp;
+
+    return marketEvents
+      .map((event) => {
+        // Convert event date (YYYY-MM-DD) to a timestamp at noon UTC
+        const eventTs = new Date(event.date + 'T12:00:00Z').getTime();
+
+        // Only include events that fall within the chart range
+        if (eventTs < firstTs || eventTs > lastTs) return null;
+
+        // Interpolate the X position
+        const ratio = (eventTs - firstTs) / (lastTs - firstTs);
+        const x = paddingLeft + ratio * plotWidth;
+
+        return { ...event, x };
+      })
+      .filter(Boolean) as (MarketEvent & { x: number })[];
+  }, [marketEvents, points, selectedTf, paddingLeft, plotWidth]);
 
   return (
     <View
@@ -633,6 +662,58 @@ export default function WatchlistChart({
                 </SvgText>
               </G>
             )}
+
+            {/* Vertical event lines (Dividends & Earnings) for 1M/1Y */}
+            {eventLines.map((event, i) => {
+              const isDividend = event.type === 'dividend';
+              const lineColor = isDividend ? '#F59E0B' : '#8B5CF6'; // amber for dividends, purple for earnings
+              const bgColor = isDividend ? '#78350F' : '#4C1D95';
+              const shortDate = event.date.slice(5); // MM-DD
+              const labelText = `${shortDate} ${event.label}`;
+              const badgeWidth = Math.max(58, labelText.length * 5.2 + 10);
+              const badgeX = Math.max(
+                paddingLeft,
+                Math.min(event.x + 2, paddingLeft + plotWidth - badgeWidth)
+              );
+              // Offset overlapping labels vertically
+              const labelY = paddingTop + 10 + (i % 3) * 16;
+
+              return (
+                <G key={`event-${event.type}-${event.date}-${i}`} pointerEvents="none">
+                  {/* Vertical line */}
+                  <Line
+                    x1={event.x}
+                    y1={paddingTop}
+                    x2={event.x}
+                    y2={paddingTop + plotHeight}
+                    stroke={lineColor}
+                    strokeWidth={1.5}
+                    strokeDasharray="4,3"
+                    opacity={0.75}
+                  />
+                  {/* Label badge background */}
+                  <Rect
+                    x={badgeX}
+                    y={labelY - 9}
+                    width={badgeWidth}
+                    height={14}
+                    rx={3}
+                    fill={bgColor}
+                    opacity={0.92}
+                  />
+                  {/* Label text */}
+                  <SvgText
+                    x={badgeX + 5}
+                    y={labelY + 1}
+                    fontSize="8"
+                    fill="#FFFFFF"
+                    fontWeight="700"
+                  >
+                    {labelText}
+                  </SvgText>
+                </G>
+              );
+            })}
 
             {/* Gridlines verticale X-axis: Timp / Ore */}
             {xTicks.map((tick, i) => (
