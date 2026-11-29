@@ -295,10 +295,11 @@ test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', 
   expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('losers');
 
   await page.getByRole('button', { name: /Sortare Top Losers/ }).click();
-  await expect(page.getByRole('button', { name: /Sortare % față de minim 52W/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Sortare % față de minim 1D/ })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('near52Low');
+  await expect(page.getByTestId('bloomberg-52w-AAPL')).toContainText('1D:');
 
-  await page.getByRole('button', { name: /Sortare % față de minim 52W/ }).click();
+  await page.getByRole('button', { name: /Sortare % față de minim 1D/ }).click();
   await expect(page.getByRole('button', { name: /Sortare implicită/ })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('neutral');
 
@@ -418,5 +419,41 @@ test('composite score action opens breakdown modal without triggering row select
   await expect(modal).toContainText('NVDA');
   await page.getByTestId('composite-score-close-btn').click();
   await expect(modal).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('WatchlistChart interactive Measure Tool (Ruler) displays delta Y, %, and delta X on drag', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+
+  const canvas = page.getByTestId('watchlist-chart-canvas');
+  await expect(canvas).toBeVisible();
+  const svg = canvas.locator('svg').first();
+  await expect(svg).toBeVisible();
+
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+
+  const startX = box.x + box.width * 0.25;
+  const endX = box.x + box.width * 0.75;
+  const midY = box.y + box.height * 0.5;
+
+  await page.mouse.move(startX, midY);
+  await page.mouse.down();
+  await page.mouse.move(endX, midY, { steps: 6 });
+  await page.mouse.up();
+
+  const overlay = page.getByTestId('chart-measure-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toContainText('%');
+  await expect(overlay).toContainText('bars');
+
+  // Clicking the ruler clear button dismisses the measurement
+  await page.getByTestId('watchlist-ruler-toggle').click();
+  await expect(overlay).toBeHidden();
   expect(errors).toEqual([]);
 });

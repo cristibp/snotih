@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   LayoutChangeEvent,
+  Platform,
   StyleSheet,
   Text,
 } from 'react-native';
@@ -19,6 +20,7 @@ import Svg, {
 } from 'react-native-svg';
 import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, MarketEvent, MarketQuote, WatchlistVolumeSummary } from '../api/types';
+import { computeChartMeasurement } from '../services/chartMeasure';
 import { useTheme } from '../theme/ThemeContext';
 import WatchlistVolumeMetrics, { formatVolume } from './WatchlistVolumeMetrics';
 
@@ -63,8 +65,13 @@ export default function WatchlistChart({
   const [containerWidth, setContainerWidth] = useState<number>(500);
   const [containerHeight, setContainerHeight] = useState<number>(isKiosk ? 360 : 310);
   const [touchIndex, setTouchIndex] = useState<number | null>(null);
+  const [isRulerMode, setIsRulerMode] = useState<boolean>(false);
+  const [measureRange, setMeasureRange] = useState<{ startIndex: number; endIndex: number } | null>(null);
+  const [isDraggingMeasure, setIsDraggingMeasure] = useState<boolean>(false);
   const chartWrapperRef = useRef<View>(null);
   const lastHistoryKeyRef = useRef<string | null>(null);
+  const dragStartXRef = useRef<number | null>(null);
+  const hasDraggedMeasureRef = useRef<boolean>(false);
 
   const activeTfConfig = TIMEFRAMES.find((t) => t.label === selectedTf) || TIMEFRAMES[0];
 
@@ -80,6 +87,8 @@ export default function WatchlistChart({
       setVolumeSummary(null);
       setMarketEvents([]);
       setTouchIndex(null);
+      setMeasureRange(null);
+      setIsDraggingMeasure(false);
     }
 
     fetchWatchlistHistory(
@@ -265,19 +274,30 @@ export default function WatchlistChart({
     return { dotRadius: 1.6, dotStrokeWidth: 0.9, activeDotRadius: 4.5 };
   }, [points.length]);
 
-  // Touch / mouse handler pentru interactiune si scrubbing
-  const handleTouch = (evt: any) => {
-    if (!points || points.length === 0) return;
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !measureRange) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMeasureRange(null);
+        setIsDraggingMeasure(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [measureRange]);
+
+  const getPointIndexFromEvent = (evt: any): { idx: number; locX: number } | null => {
+    if (!points || points.length === 0) return null;
 
     let locX: number | undefined;
+    const clientX = evt?.nativeEvent?.clientX ?? evt?.clientX;
 
-    // Direct browser clientX offset calculation for Web
-    if (evt?.nativeEvent?.clientX !== undefined && chartWrapperRef.current) {
+    if (clientX !== undefined && chartWrapperRef.current) {
       // @ts-ignore
       const node = chartWrapperRef.current as any;
       const rect = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect() : null;
       if (rect) {
-        locX = evt.nativeEvent.clientX - rect.left;
+        locX = clientX - rect.left;
       }
     }
 
@@ -285,13 +305,87 @@ export default function WatchlistChart({
       locX = evt?.nativeEvent?.locationX ?? evt?.nativeEvent?.offsetX;
     }
 
-    if (locX === undefined || isNaN(locX)) return;
+    if (locX === undefined || isNaN(locX)) return null;
 
     const clampedX = Math.max(paddingLeft, Math.min(paddingLeft + plotWidth, locX));
     const ratio = (clampedX - paddingLeft) / plotWidth;
     const rawIdx = Math.round(ratio * (points.length - 1));
     const idx = Math.max(0, Math.min(points.length - 1, rawIdx));
-    setTouchIndex(idx);
+    return { idx, locX: clampedX };
+  };
+
+  // Touch / mouse handler pentru interactiune si scrubbing
+  const handleTouch = (evt: any) => {
+    if (isDraggingMeasure || measureRange) return;
+    const res = getPointIndexFromEvent(evt);
+    if (!res) return;
+    setTouchIndex(res.idx);
+  };
+
+  const handleMeasureMouseDown = (evt: any) => {
+    if (points.length < 2) return;
+    const res = getPointIndexFromEvent(evt);
+    if (!res) return;
+    dragStartXRef.current = res.locX;
+    hasDraggedMeasureRef.current = false;
+    setIsDraggingMeasure(true);
+    setMeasureRange({ startIndex: res.idx, endIndex: res.idx });
+    setTouchIndex(null);
+  };
+
+  const handleMeasureMouseMove = (evt: any) => {
+    if (isDraggingMeasure) {
+      const res = getPointIndexFromEvent(evt);
+      if (!res) return;
+      if (dragStartXRef.current !== null && Math.abs(res.locX - dragStartXRef.current) > 3) {
+        hasDraggedMeasureRef.current = true;
+      }
+      setMeasureRange((prev) => (prev ? { ...prev, endIndex: res.idx } : null));
+      return;
+    }
+    handleTouch(evt);
+  };
+
+  const handleMeasureMouseUp = () => {
+    if (!isDraggingMeasure) return;
+    setIsDraggingMeasure(false);
+    if (!hasDraggedMeasureRef.current) {
+      setMeasureRange(null);
+    }
+  };
+
+  const handleChartTouchStart = (evt: any) => {
+    if (isRulerMode && points.length >= 2) {
+      const res = getPointIndexFromEvent(evt);
+      if (!res) return;
+      dragStartXRef.current = res.locX;
+      hasDraggedMeasureRef.current = false;
+      setIsDraggingMeasure(true);
+      setMeasureRange({ startIndex: res.idx, endIndex: res.idx });
+      setTouchIndex(null);
+      return;
+    }
+    handleTouch(evt);
+  };
+
+  const handleChartTouchMove = (evt: any) => {
+    if (isRulerMode && isDraggingMeasure) {
+      const res = getPointIndexFromEvent(evt);
+      if (!res) return;
+      hasDraggedMeasureRef.current = true;
+      setMeasureRange((prev) => (prev ? { ...prev, endIndex: res.idx } : null));
+      return;
+    }
+    handleTouch(evt);
+  };
+
+  const handleChartTouchEnd = () => {
+    if (isRulerMode && isDraggingMeasure) {
+      setIsDraggingMeasure(false);
+      if (!hasDraggedMeasureRef.current) {
+        setMeasureRange(null);
+      }
+    }
   };
 
   const activePoint = touchIndex !== null && points[touchIndex] ? points[touchIndex] : null;
@@ -316,6 +410,17 @@ export default function WatchlistChart({
   const isPositive = displayChange >= 0;
   const accentColor = isUpTrend ? '#10B981' : '#EF4444';
   const currencySymbol = quote?.currency === 'EUR' ? '€' : quote?.currency === 'USD' ? '$' : '';
+
+  const activeMeasurement = useMemo(() => {
+    if (!measureRange || candles.length < 2) return null;
+    if (measureRange.startIndex === measureRange.endIndex && !isDraggingMeasure) return null;
+    return computeChartMeasurement(
+      candles,
+      measureRange.startIndex,
+      measureRange.endIndex,
+      currencySymbol
+    );
+  }, [measureRange, candles, currencySymbol, isDraggingMeasure]);
 
   // Etichete X-axis de timp
   const xTicks = useMemo(() => {
@@ -481,6 +586,47 @@ export default function WatchlistChart({
             })}
           </View>
 
+          <TouchableOpacity
+            testID="watchlist-ruler-toggle"
+            style={[
+              styles.kioskBtn,
+              (isRulerMode || activeMeasurement)
+                ? { backgroundColor: '#3B82F6', borderColor: '#3B82F6' }
+                : { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0', borderColor: colors.cardBorder },
+            ]}
+            onPress={() => {
+              if (activeMeasurement && !isRulerMode) {
+                setMeasureRange(null);
+                setIsDraggingMeasure(false);
+                return;
+              }
+              const next = !isRulerMode;
+              setIsRulerMode(next);
+              if (!next) {
+                setMeasureRange(null);
+                setIsDraggingMeasure(false);
+              }
+            }}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={
+              activeMeasurement
+                ? 'Șterge măsurarea riglei'
+                : isRulerMode
+                  ? 'Dezactivează rigla de măsurare'
+                  : 'Activează rigla de măsurare'
+            }
+          >
+            <Text
+              style={[
+                styles.kioskBtnText,
+                { color: (isRulerMode || activeMeasurement) ? '#FFFFFF' : colors.text },
+              ]}
+            >
+              {activeMeasurement ? '📏 ✕' : '📏'}
+            </Text>
+          </TouchableOpacity>
+
           {onToggleKiosk && (
             <TouchableOpacity
               style={[
@@ -581,16 +727,39 @@ export default function WatchlistChart({
 
       {/* Chart Canvas Area */}
       <View
+        testID="watchlist-chart-canvas"
         ref={chartWrapperRef}
-        style={[styles.chartWrapper, { height: chartHeight }]}
-        onTouchStart={handleTouch}
-        onTouchMove={handleTouch}
+        style={[
+          styles.chartWrapper,
+          { height: chartHeight },
+          Platform.OS === 'web'
+            ? ({
+                userSelect: 'none',
+                cursor: isRulerMode || isDraggingMeasure ? 'crosshair' : 'default',
+              } as any)
+            : null,
+        ]}
+        onTouchStart={handleChartTouchStart}
+        onTouchMove={handleChartTouchMove}
+        onTouchEnd={handleChartTouchEnd}
         // @ts-ignore
-        onMouseMove={handleTouch}
+        onMouseDown={handleMeasureMouseDown}
+        // @ts-ignore
+        onMouseMove={handleMeasureMouseMove}
+        // @ts-ignore
+        onMouseUp={handleMeasureMouseUp}
         // @ts-ignore
         onMouseEnter={handleTouch}
         // @ts-ignore
-        onMouseLeave={() => setTouchIndex(null)}
+        onMouseLeave={() => {
+          setTouchIndex(null);
+          if (isDraggingMeasure) {
+            setIsDraggingMeasure(false);
+            if (!hasDraggedMeasureRef.current) {
+              setMeasureRange(null);
+            }
+          }
+        }}
       >
         {isLoading ? (
           <View style={[styles.loadingContainer, { height: chartHeight }]}>
@@ -857,10 +1026,16 @@ export default function WatchlistChart({
                   // @ts-ignore
                   pointerEvents="all"
                   // @ts-ignore
-                  onMouseEnter={() => setTouchIndex(i)}
+                  onMouseEnter={() => {
+                    if (!isDraggingMeasure && !measureRange) setTouchIndex(i);
+                  }}
                   // @ts-ignore
-                  onMouseMove={() => setTouchIndex(i)}
-                  onTouchStart={() => setTouchIndex(i)}
+                  onMouseMove={() => {
+                    if (!isDraggingMeasure && !measureRange) setTouchIndex(i);
+                  }}
+                  onTouchStart={() => {
+                    if (!isRulerMode && !isDraggingMeasure && !measureRange) setTouchIndex(i);
+                  }}
                 />
               );
             })}
@@ -972,6 +1147,179 @@ export default function WatchlistChart({
                     textAnchor="middle"
                   >
                     🕒 {formatTooltipTime(activePoint.candle.timestamp, selectedTf)}
+                  </SvgText>
+                </G>
+              );
+            })()}
+
+            {/* TradingView-style Interactive Measure Tool (Ruler) Overlay */}
+            {activeMeasurement && points[activeMeasurement.startIndex] && points[activeMeasurement.endIndex] && (() => {
+              const startPt = points[activeMeasurement.startIndex];
+              const endPt = points[activeMeasurement.endIndex];
+              const measureColor = activeMeasurement.isPositive ? '#10B981' : '#EF4444';
+              const boxLeft = Math.min(startPt.x, endPt.x);
+              const boxRight = Math.max(startPt.x, endPt.x);
+              const boxTop = Math.min(startPt.y, endPt.y);
+              const boxBottom = Math.max(startPt.y, endPt.y);
+              const boxW = Math.max(2, boxRight - boxLeft);
+              const boxH = Math.max(2, boxBottom - boxTop);
+
+              const cardW = 198;
+              const cardH = 54;
+              const midX = (boxLeft + boxRight) / 2;
+              let cardX = midX - cardW / 2;
+              if (cardX < paddingLeft + 4) {
+                cardX = paddingLeft + 4;
+              } else if (cardX + cardW > paddingLeft + plotWidth - 4) {
+                cardX = Math.max(paddingLeft + 4, paddingLeft + plotWidth - cardW - 4);
+              }
+
+              let cardY = boxTop - cardH - 10;
+              if (cardY < paddingTop + 4) {
+                cardY = boxBottom + 10;
+              }
+              if (cardY + cardH > paddingTop + plotHeight - 4) {
+                cardY = Math.max(paddingTop + 4, paddingTop + plotHeight - cardH - 4);
+              }
+
+              return (
+                <G key="measure-ruler-overlay" testID="chart-measure-overlay" pointerEvents="none">
+                  {/* Full-height subtle vertical range band */}
+                  <Rect
+                    x={boxLeft}
+                    y={paddingTop}
+                    width={boxW}
+                    height={plotHeight}
+                    fill={measureColor}
+                    opacity={0.07}
+                  />
+
+                  {/* Price-to-price shaded selection rectangle */}
+                  <Rect
+                    x={boxLeft}
+                    y={boxTop}
+                    width={boxW}
+                    height={boxH}
+                    fill={measureColor}
+                    fillOpacity={0.18}
+                    stroke={measureColor}
+                    strokeWidth={1.25}
+                    strokeDasharray="4,3"
+                  />
+
+                  {/* Vertical boundary guides */}
+                  <Line
+                    x1={startPt.x}
+                    y1={paddingTop}
+                    x2={startPt.x}
+                    y2={paddingTop + plotHeight}
+                    stroke={measureColor}
+                    strokeWidth={1}
+                    strokeDasharray="3,3"
+                    opacity={0.75}
+                  />
+                  <Line
+                    x1={endPt.x}
+                    y1={paddingTop}
+                    x2={endPt.x}
+                    y2={paddingTop + plotHeight}
+                    stroke={measureColor}
+                    strokeWidth={1}
+                    strokeDasharray="3,3"
+                    opacity={0.75}
+                  />
+
+                  {/* Horizontal boundary guides */}
+                  <Line
+                    x1={paddingLeft}
+                    y1={startPt.y}
+                    x2={paddingLeft + plotWidth}
+                    y2={startPt.y}
+                    stroke={measureColor}
+                    strokeWidth={1}
+                    strokeDasharray="3,3"
+                    opacity={0.45}
+                  />
+                  <Line
+                    x1={paddingLeft}
+                    y1={endPt.y}
+                    x2={paddingLeft + plotWidth}
+                    y2={endPt.y}
+                    stroke={measureColor}
+                    strokeWidth={1}
+                    strokeDasharray="3,3"
+                    opacity={0.45}
+                  />
+
+                  {/* Diagonal connector line */}
+                  <Line
+                    x1={startPt.x}
+                    y1={startPt.y}
+                    x2={endPt.x}
+                    y2={endPt.y}
+                    stroke={measureColor}
+                    strokeWidth={1.75}
+                  />
+
+                  {/* Start and end anchor markers */}
+                  <Circle
+                    cx={startPt.x}
+                    cy={startPt.y}
+                    r={5}
+                    fill={measureColor}
+                    stroke="#FFFFFF"
+                    strokeWidth={2}
+                  />
+                  <Circle
+                    cx={endPt.x}
+                    cy={endPt.y}
+                    r={5}
+                    fill={measureColor}
+                    stroke="#FFFFFF"
+                    strokeWidth={2}
+                  />
+
+                  {/* Dynamic Measure Info Card */}
+                  <Rect
+                    x={cardX}
+                    y={cardY}
+                    width={cardW}
+                    height={cardH}
+                    rx={7}
+                    fill={isBlack ? '#0F172A' : '#1E293B'}
+                    stroke={measureColor}
+                    strokeWidth={1.5}
+                    opacity={0.96}
+                  />
+                  <SvgText
+                    x={cardX + cardW / 2}
+                    y={cardY + 17}
+                    fill={measureColor}
+                    fontSize="12"
+                    fontWeight="800"
+                    textAnchor="middle"
+                  >
+                    {activeMeasurement.deltaYLabel} ({activeMeasurement.percentLabel})
+                  </SvgText>
+                  <SvgText
+                    x={cardX + cardW / 2}
+                    y={cardY + 33}
+                    fill="#E2E8F0"
+                    fontSize="10"
+                    fontWeight="700"
+                    textAnchor="middle"
+                  >
+                    ⏱ {activeMeasurement.deltaXLabel}
+                  </SvgText>
+                  <SvgText
+                    x={cardX + cardW / 2}
+                    y={cardY + 47}
+                    fill="#94A3B8"
+                    fontSize="9"
+                    fontWeight="600"
+                    textAnchor="middle"
+                  >
+                    {currencySymbol}{activeMeasurement.startPrice.toFixed(2)} → {currencySymbol}{activeMeasurement.endPrice.toFixed(2)}
                   </SvgText>
                 </G>
               );

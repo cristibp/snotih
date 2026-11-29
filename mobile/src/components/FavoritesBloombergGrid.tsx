@@ -28,7 +28,7 @@ import {
   NEXT_BLOOMBERG_SORT_MODE,
   sortBloombergFavorites,
 } from '../services/bloombergSort';
-import { get52WeekSummary } from '../services/bloomberg52Week';
+import { get52WeekSummary, getPeriodRangeSummary } from '../services/bloomberg52Week';
 import { getRsi14Summary } from '../services/bloombergRsi';
 import { useTheme } from '../theme/ThemeContext';
 import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
@@ -274,9 +274,23 @@ export default function FavoritesBloombergGrid({
   );
   const pinnedSet = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols]);
 
+  const candlesBySymbol = useMemo(() => {
+    const map: Record<string, CandlePoint[]> = {};
+    for (const sym of favorites) {
+      if (histories[sym]?.candles) {
+        map[sym] = histories[sym].candles;
+      }
+    }
+    return map;
+  }, [favorites, histories]);
+
   const orderedFavorites = useMemo(
-    () => sortBloombergFavorites(favorites, pinnedSymbols, quotes, sortMode),
-    [favorites, pinnedSymbols, quotes, sortMode]
+    () =>
+      sortBloombergFavorites(favorites, pinnedSymbols, quotes, sortMode, {
+        periodLabel: selectedTf,
+        candlesBySymbol,
+      }),
+    [favorites, pinnedSymbols, quotes, sortMode, selectedTf, candlesBySymbol]
   );
 
   const cycleSortMode = useCallback(() => {
@@ -508,7 +522,10 @@ export default function FavoritesBloombergGrid({
 
     const dayLow = quote?.low ?? 0;
     const dayHigh = quote?.high ?? 0;
-    const week52 = get52WeekSummary(quote, price);
+    const week52 =
+      sortMode === 'near52Low'
+        ? getPeriodRangeSummary(quote, price, { periodLabel: selectedTf, candles })
+        : get52WeekSummary(quote, price);
     const rsi14 = getRsi14Summary(quote?.rsi14, isBlack);
 
     // Dimensiuni grafic SVG (mai inalt in modul Kiosk pentru vizibilitate sporita)
@@ -1106,9 +1123,15 @@ export default function FavoritesBloombergGrid({
             })}
           </View>
 
-          {/* 4-State Sort Button: Neutral (Pinned first) -> Top Gainers -> Top Losers -> % vs 52W Low */}
+          {/* 4-State Sort Button: Neutral (Pinned first) -> Top Gainers -> Top Losers -> % vs Period Low */}
           {(() => {
             const meta = SORT_MODE_META[sortMode];
+            const periodTag = selectedTf === '1Y' ? '52W' : selectedTf;
+            const label = sortMode === 'near52Low' ? `▽ % vs ${periodTag} L` : meta.label;
+            const accessibilityLabel =
+              sortMode === 'near52Low'
+                ? `Sortare % față de minim ${periodTag}. Apasă pentru sortare implicită.`
+                : meta.accessibilityLabel;
             return (
               <TouchableOpacity
                 style={[
@@ -1121,7 +1144,7 @@ export default function FavoritesBloombergGrid({
                 onPress={cycleSortMode}
                 activeOpacity={0.7}
                 accessibilityRole="button"
-                accessibilityLabel={meta.accessibilityLabel}
+                accessibilityLabel={accessibilityLabel}
               >
                 <Text
                   style={[
@@ -1129,7 +1152,7 @@ export default function FavoritesBloombergGrid({
                     { color: meta.accentColor ?? colors.text },
                   ]}
                 >
-                  {meta.label}
+                  {label}
                 </Text>
               </TouchableOpacity>
             );

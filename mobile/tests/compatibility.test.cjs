@@ -24,8 +24,12 @@ function load(file, globals = {}) {
 }
 const { createWebStorage } = load('src/services/storage.web.ts');
 const { gapSpacing } = load('src/compat/gapSpacing.ts');
-const { get52WeekSummary } = load('src/services/bloomberg52Week.ts');
+const { get52WeekSummary, getPeriodRangeSummary } = load('src/services/bloomberg52Week.ts');
 const { getRsi14Summary } = load('src/services/bloombergRsi.ts');
+const {
+  computeChartMeasurement,
+  formatMeasureDuration,
+} = load('src/services/chartMeasure.ts');
 const {
   isValidBloombergSortMode,
   NEXT_BLOOMBERG_SORT_MODE,
@@ -81,7 +85,7 @@ test('blocked storage remains usable and logout cannot resurrect a stale token',
   let blocked = true;
   const storage = createWebStorage(() => {
     if (blocked) throw new Error('SecurityError');
-    return { getItem: () => 'stale-token', setItem() {}, removeItem() {} };
+    return { getItem: () => 'stale-token', setItem() { }, removeItem() { } };
   });
   await storage.setItem('token', 'new-token');
   assert.equal(await storage.getItem('token'), 'new-token');
@@ -92,7 +96,7 @@ test('blocked storage remains usable and logout cannot resurrect a stale token',
 
 test('quota errors fall back to the last write in this tab', async () => {
   const storage = createWebStorage(() => ({
-    getItem: () => 'old', setItem() { throw new Error('QuotaExceededError'); }, removeItem() {},
+    getItem: () => 'old', setItem() { throw new Error('QuotaExceededError'); }, removeItem() { },
   }));
   await storage.setItem('favorites', '["AAPL"]');
   assert.equal(await storage.getItem('favorites'), '["AAPL"]');
@@ -202,4 +206,75 @@ test('Bloomberg sort mode validation and cycling cover neutral, gainers, losers,
     ),
     ['NVDA', 'MSFT', 'AAPL', 'BROKEN', 'NOLOW']
   );
+});
+
+test('Period-aware Bloomberg lowest summary and sorting respect 1D and 5Y timeframes', () => {
+  const quote = { price: 110, fiftyTwoWeekLow: 50, fiftyTwoWeekHigh: 150, low: 105, high: 115 };
+  const candles1D = [
+    { timestamp: 1, open: 108, high: 112, low: 100, close: 105, volume: 10 },
+    { timestamp: 2, open: 105, high: 114, low: 104, close: 110, volume: 10 },
+  ];
+  const candles5Y = [
+    { timestamp: 1, open: 45, high: 60, low: 40, close: 50, volume: 10 },
+    { timestamp: 2, open: 50, high: 160, low: 50, close: 110, volume: 10 },
+  ];
+
+  const sum1D = getPeriodRangeSummary(quote, 110, { periodLabel: '1D', candles: candles1D });
+  assert.equal(sum1D.low52, 100);
+  assert.equal(sum1D.rangeLabel, '1D: 100.0 - 114.0');
+  assert.equal(sum1D.pctVsLowLabel, '+10.0% vs L');
+
+  const sum5Y = getPeriodRangeSummary(quote, 110, { periodLabel: '5Y', candles: candles5Y });
+  assert.equal(sum5Y.low52, 40);
+  assert.equal(sum5Y.rangeLabel, '5Y: 40.0 - 160.0');
+  assert.equal(sum5Y.pctVsLowLabel, '+175.0% vs L');
+
+  const sum1Y = getPeriodRangeSummary(quote, 110, { periodLabel: '1Y', candles: candles5Y });
+  assert.equal(sum1Y.low52, 50);
+  assert.equal(sum1Y.rangeLabel, '52W: 50.0 - 150.0');
+
+  const quotes = {
+    AAPL: { price: 110, fiftyTwoWeekLow: 50 },
+    MSFT: { price: 110, fiftyTwoWeekLow: 90 },
+  };
+  const candlesBySymbol1D = {
+    AAPL: [{ timestamp: 1, open: 108, high: 110, low: 108, close: 110, volume: 10 }], // +1.85% vs 1D low
+    MSFT: [{ timestamp: 1, open: 100, high: 112, low: 100, close: 110, volume: 10 }], // +10.0% vs 1D low
+  };
+  assert.deepEqual(
+    Array.from(
+      sortBloombergFavorites(['AAPL', 'MSFT'], [], quotes, 'near52Low', {
+        periodLabel: '1D',
+        candlesBySymbol: candlesBySymbol1D,
+      })
+    ),
+    ['AAPL', 'MSFT']
+  );
+});
+
+test('Chart measure tool computes delta Y, percentage change, and time/interval span', () => {
+  assert.equal(formatMeasureDuration(45 * 60_000), '45m');
+  assert.equal(formatMeasureDuration(3 * 3_600_000 + 20 * 60_000), '3h 20m');
+  assert.equal(formatMeasureDuration(2 * 86_400_000 + 4 * 3_600_000), '2d 4h');
+
+  const candles = [
+    { timestamp: 1_700_000_000_000, open: 100, high: 102, low: 99, close: 100, volume: 10 },
+    { timestamp: 1_700_000_000_000 + 3_600_000, open: 100, high: 106, low: 100, close: 105, volume: 10 },
+    { timestamp: 1_700_000_000_000 + 2 * 3_600_000 + 30 * 60_000, open: 105, high: 120, low: 105, close: 115, volume: 10 },
+  ];
+
+  const up = computeChartMeasurement(candles, 0, 2, '$');
+  assert.equal(up.isPositive, true);
+  assert.equal(up.deltaY, 15);
+  assert.equal(up.percentChange, 15);
+  assert.equal(up.barsCount, 2);
+  assert.equal(up.deltaYLabel, '+$15.00');
+  assert.equal(up.percentLabel, '+15.00%');
+  assert.equal(up.deltaXLabel, '2h 30m · 2 bars');
+
+  const down = computeChartMeasurement(candles, 2, 0, '$');
+  assert.equal(down.isPositive, false);
+  assert.equal(down.deltaY, -15);
+  assert.equal(down.deltaYLabel, '-$15.00');
+  assert.equal(down.barsCount, 2);
 });
