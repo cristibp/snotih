@@ -24,6 +24,7 @@ import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, FavoriteList, MarketQuote } from '../api/types';
 import {
   BloombergSortMode,
+  isValidBloombergSortMode,
   NEXT_BLOOMBERG_SORT_MODE,
   sortBloombergFavorites,
 } from '../services/bloombergSort';
@@ -33,6 +34,7 @@ import { useTheme } from '../theme/ThemeContext';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
 const TIMEFRAME_STORAGE_KEY = '@watchlist_bloomberg_timeframe';
+const SORT_MODE_STORAGE_KEY = '@watchlist_bloomberg_sort_mode';
 
 const TIMEFRAMES = [
   { label: '1D', range: '1d', interval: '5m' },
@@ -53,6 +55,17 @@ function readInitialTimeframe(): string {
 function persistTimeframe(tf: string): void {
   AsyncStorage.setItem(TIMEFRAME_STORAGE_KEY, tf).catch((err) => {
     console.warn('Failed to save Bloomberg timeframe to AsyncStorage:', err);
+  });
+}
+
+function readInitialSortMode(): BloombergSortMode {
+  const raw = readStoredValue(SORT_MODE_STORAGE_KEY);
+  return isValidBloombergSortMode(raw) ? raw : 'neutral';
+}
+
+function persistSortMode(mode: BloombergSortMode): void {
+  AsyncStorage.setItem(SORT_MODE_STORAGE_KEY, mode).catch((err) => {
+    console.warn('Failed to save Bloomberg sort mode to AsyncStorage:', err);
   });
 }
 
@@ -175,7 +188,7 @@ export default function FavoritesBloombergGrid({
   const [globalLoading, setGlobalLoading] = useState<boolean>(true);
   const [hoverData, setHoverData] = useState<Record<string, HoverPointState | null>>({});
   const [pinnedByList, setPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
-  const [sortMode, setSortMode] = useState<BloombergSortMode>('neutral');
+  const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
   const [refreshingSymbols, setRefreshingSymbols] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
@@ -184,6 +197,7 @@ export default function FavoritesBloombergGrid({
   const [removeError, setRemoveError] = useState<string | null>(null);
   const hasUserToggledPinRef = useRef(false);
   const hasUserSelectedTfRef = useRef(false);
+  const hasUserSelectedSortRef = useRef(false);
   const isMountedRef = useRef(true);
   const chartWrapperRefs = useRef<Record<string, View | null>>({});
 
@@ -214,6 +228,14 @@ export default function FavoritesBloombergGrid({
         }
       })
       .catch(() => { });
+    AsyncStorage.getItem(SORT_MODE_STORAGE_KEY)
+      .then((raw) => {
+        if (!isMountedRef.current || hasUserSelectedSortRef.current || !raw) return;
+        if (isValidBloombergSortMode(raw)) {
+          setSortMode(raw);
+        }
+      })
+      .catch(() => { });
     return () => {
       isMountedRef.current = false;
     };
@@ -238,8 +260,11 @@ export default function FavoritesBloombergGrid({
   );
 
   const cycleSortMode = useCallback(() => {
-    setSortMode((prev) => NEXT_BLOOMBERG_SORT_MODE[prev]);
-  }, []);
+    hasUserSelectedSortRef.current = true;
+    const next = NEXT_BLOOMBERG_SORT_MODE[sortMode];
+    setSortMode(next);
+    persistSortMode(next);
+  }, [sortMode]);
 
   const trimmedSearch = searchQuery.trim().toUpperCase();
 

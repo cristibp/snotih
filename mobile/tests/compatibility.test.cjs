@@ -16,6 +16,7 @@ const { createWebStorage } = load('src/services/storage.web.ts');
 const { gapSpacing } = load('src/compat/gapSpacing.ts');
 const { get52WeekSummary } = load('src/services/bloomberg52Week.ts');
 const { getRsi14Summary } = load('src/services/bloombergRsi.ts');
+const { isValidBloombergSortMode, NEXT_BLOOMBERG_SORT_MODE } = load('src/services/bloombergSort.ts');
 
 test('web compilation preserves Set and Map iteration', () => {
   const babel = require('@babel/core');
@@ -160,4 +161,16 @@ test('14-day RSI Bloomberg summary applies color tiers below 40/35/30', () => {
     assert.equal(unavailable.tier, 'neutral');
     assert.equal(unavailable.value, null);
   }
+});
+
+test('Bloomberg sort mode validation and cycling cover neutral, gainers, and losers', () => {
+  for (const mode of ['neutral', 'gainers', 'losers']) {
+    assert.equal(isValidBloombergSortMode(mode), true);
+  }
+  for (const invalid of ['', 'invalid', 'NEUTRAL', null, undefined, 123]) {
+    assert.equal(isValidBloombergSortMode(invalid), false);
+  }
+  assert.equal(NEXT_BLOOMBERG_SORT_MODE.neutral, 'gainers');
+  assert.equal(NEXT_BLOOMBERG_SORT_MODE.gainers, 'losers');
+  assert.equal(NEXT_BLOOMBERG_SORT_MODE.losers, 'neutral');
 });

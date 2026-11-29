@@ -8,6 +8,10 @@ export const NEXT_BLOOMBERG_SORT_MODE: Record<BloombergSortMode, BloombergSortMo
   losers: 'neutral',
 };
 
+export function isValidBloombergSortMode(value: unknown): value is BloombergSortMode {
+  return value === 'neutral' || value === 'gainers' || value === 'losers';
+}
+
 function getQuoteChangePercent(quote?: MarketQuote): number | null {
   if (
     !quote ||

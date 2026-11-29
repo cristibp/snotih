@@ -205,6 +205,10 @@ test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', 
   await expect(page.getByRole('combobox', { name: 'Interval actualizare: 300s (5m)' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('@watchlist_polling_cadence'))).toBe('300');
 
+  await page.getByRole('button', { name: /Sortare implicită/ }).click();
+  await expect(page.getByRole('button', { name: /Sortare Top Gainers/ })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('gainers');
+
   await page.getByLabel('Ecran complet / Kiosk', { exact: true }).click();
   await expect(page.getByLabel('Ieșire din mod Kiosk')).toBeVisible();
   await page.getByLabel('Ieșire din mod Kiosk').click();
