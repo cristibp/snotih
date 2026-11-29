@@ -44,6 +44,8 @@ const TIMEFRAMES = [
   { label: '5D', range: '5d', interval: '15m' },
   { label: '1M', range: '1mo', interval: '1d' },
   { label: '1Y', range: '1y', interval: '1d' },
+  { label: '5Y', range: '5y', interval: '1wk' },
+  { label: '10Y', range: '10y', interval: '1wk' },
 ];
 
 function isValidTimeframe(value: unknown): value is string {
@@ -1489,6 +1491,7 @@ const styles = StyleSheet.create({
   },
   tfSelector: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     borderRadius: 7,
     padding: 2,
     gap: 2,

@@ -424,3 +424,55 @@ test('getQuoteForSymbol computes and caches 14-day Wilder RSI and degrades clean
     resetFundamentalsCache();
   }
 });
+
+test('fetchWatchlistCandles resolves 5y and 10y ranges to 1wk interval', async () => {
+  resetHistoryCache();
+  const originalAxiosGet = axios.get;
+  const requestedUrls = [];
+
+  axios.get = async (url) => {
+    requestedUrls.push(url);
+    return {
+      data: {
+        chart: {
+          result: [
+            {
+              meta: { currency: 'USD', previousClose: 100 },
+              timestamp: [1700000000, 1700604800],
+              indicators: {
+                quote: [
+                  {
+                    open: [100, 102],
+                    high: [103, 105],
+                    low: [99, 101],
+                    close: [102, 104],
+                    volume: [1000, 1200],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    };
+  };
+
+  try {
+    const h5y = await fetchWatchlistCandles('AAPL', '5y', '1d');
+    assert.equal(h5y.range, '5y');
+    assert.equal(h5y.interval, '1wk');
+    assert.equal(h5y.candles.length, 2);
+
+    const h10y = await fetchWatchlistCandles('AAPL', '10y', '1d');
+    assert.equal(h10y.range, '10y');
+    assert.equal(h10y.interval, '1wk');
+    assert.equal(h10y.candles.length, 2);
+
+    assert.equal(requestedUrls.length, 2);
+    assert.ok(requestedUrls[0].includes('range=5y&interval=1wk'));
+    assert.ok(requestedUrls[1].includes('range=10y&interval=1wk'));
+  } finally {
+    axios.get = originalAxiosGet;
+    resetHistoryCache();
+  }
+});
