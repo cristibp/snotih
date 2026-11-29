@@ -87,6 +87,15 @@ test('forceRefresh bypasses memory cache for quotes and history', async () => {
         },
       };
     }
+    if (url.includes('range=3mo&interval=1d')) {
+      return {
+        data: {
+          chart: {
+            result: [{ indicators: { quote: [{ close: [100, 101, 102] }] } }],
+          },
+        },
+      };
+    }
     if (url.includes('range=1d&interval=1d') || url.includes('interval=1d&range=1d')) {
       quoteCallCount += 1;
       const price = quoteCallCount === 1 ? 150 : 152.5;
@@ -237,6 +246,9 @@ test('Yahoo quote extracts fiftyTwoWeekHigh and fiftyTwoWeekLow without extra re
     if (url.includes('/fundamentals-timeseries/')) {
       return { data: { timeseries: { result: [], error: null } } };
     }
+    if (url.includes('range=3mo&interval=1d')) {
+      return { data: { chart: { result: [{ indicators: { quote: [{ close: [] }] } }] } } };
+    }
     chartCalls += 1;
     return {
       data: {
@@ -289,6 +301,9 @@ test('Finnhub quote populates and caches 52-week range from Yahoo chart metadata
     if (url.includes('/fundamentals-timeseries/')) {
       return { data: { timeseries: { result: [], error: null } } };
     }
+    if (url.includes('range=3mo&interval=1d')) {
+      return { data: { chart: { result: [{ indicators: { quote: [{ close: [] }] } }] } } };
+    }
     chartCalls += 1;
     if (url.includes('FAIL52W')) {
       throw new Error('Yahoo unavailable');
@@ -328,6 +343,80 @@ test('Finnhub quote populates and caches 52-week range from Yahoo chart metadata
     assert.equal(qOutage.error, undefined);
     assert.equal(qOutage.fiftyTwoWeekHigh, null);
     assert.equal(qOutage.fiftyTwoWeekLow, null);
+  } finally {
+    axios.get = originalAxiosGet;
+    watchlistConfig.finnhubApiKey = originalApiKey;
+    resetQuoteCache();
+    resetFundamentalsCache();
+  }
+});
+
+test('getQuoteForSymbol computes and caches 14-day Wilder RSI and degrades cleanly when daily closes are missing', async () => {
+  resetQuoteCache();
+  resetFundamentalsCache();
+  const originalAxiosGet = axios.get;
+  const originalApiKey = watchlistConfig.finnhubApiKey;
+  watchlistConfig.finnhubApiKey = '';
+  let rsiCalls = 0;
+
+  // 20 daily closes alternating slightly down overall to produce an oversold RSI < 40
+  const dailyCloses = [
+    120, 118, 119, 117, 115, 116, 114, 112, 113, 111,
+    109, 110, 108, 106, 107, 105, 103, 104, 102, 100,
+  ];
+
+  axios.get = async (url) => {
+    if (url.includes('/fundamentals-timeseries/')) {
+      return { data: { timeseries: { result: [], error: null } } };
+    }
+    if (url.includes('range=3mo&interval=1d')) {
+      rsiCalls += 1;
+      if (url.includes('SHORT')) {
+        return { data: { chart: { result: [{ indicators: { quote: [{ close: [100, 101, 102] }] } }] } } };
+      }
+      if (url.includes('FAILRSI')) {
+        throw new Error('RSI fetch failed');
+      }
+      return { data: { chart: { result: [{ indicators: { quote: [{ close: dailyCloses }] } }] } } };
+    }
+    return {
+      data: {
+        chart: {
+          result: [
+            {
+              meta: {
+                regularMarketPrice: 100,
+                chartPreviousClose: 102,
+                currency: 'USD',
+              },
+            },
+          ],
+        },
+      },
+    };
+  };
+
+  try {
+    const q1 = await getQuoteForSymbol('OVERSOLD');
+    assert.equal(typeof q1.rsi14, 'number');
+    assert.ok(q1.rsi14 > 0 && q1.rsi14 < 40, `Expected RSI < 40, got ${q1.rsi14}`);
+    assert.equal(rsiCalls, 1);
+
+    // Forced quote refresh reuses cached RSI-14
+    const q2 = await getQuoteForSymbol('OVERSOLD', true);
+    assert.equal(q2.rsi14, q1.rsi14);
+    assert.equal(rsiCalls, 1);
+
+    // Fewer than 15 closes -> null instead of synthetic 50
+    const qShort = await getQuoteForSymbol('SHORT');
+    assert.equal(qShort.price, 100);
+    assert.equal(qShort.rsi14, null);
+
+    // Yahoo outage -> null without failing quote
+    const qFail = await getQuoteForSymbol('FAILRSI');
+    assert.equal(qFail.price, 100);
+    assert.equal(qFail.error, undefined);
+    assert.equal(qFail.rsi14, null);
   } finally {
     axios.get = originalAxiosGet;
     watchlistConfig.finnhubApiKey = originalApiKey;

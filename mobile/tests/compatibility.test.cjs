@@ -15,6 +15,7 @@ function load(file, globals = {}) {
 const { createWebStorage } = load('src/services/storage.web.ts');
 const { gapSpacing } = load('src/compat/gapSpacing.ts');
 const { get52WeekSummary } = load('src/services/bloomberg52Week.ts');
+const { getRsi14Summary } = load('src/services/bloombergRsi.ts');
 
 test('web compilation preserves Set and Map iteration', () => {
   const babel = require('@babel/core');
@@ -130,4 +131,33 @@ test('52-week Bloomberg summary computes range and % vs lowest price', () => {
   const missing = get52WeekSummary({ price: 212 });
   assert.equal(missing.rangeLabel, '52W: —');
   assert.equal(missing.pctVsLowLabel, null);
+});
+
+test('14-day RSI Bloomberg summary applies color tiers below 40/35/30', () => {
+  const red = getRsi14Summary(29.94, true);
+  assert.equal(red.label, 'RSI 29.9');
+  assert.equal(red.tier, 'red');
+  assert.equal(red.textColor, '#F87171');
+
+  const orangeAt30 = getRsi14Summary(30, true);
+  assert.equal(orangeAt30.label, 'RSI 30.0');
+  assert.equal(orangeAt30.tier, 'orange');
+  assert.equal(orangeAt30.textColor, '#FB923C');
+
+  const yellowAt35 = getRsi14Summary(35, false);
+  assert.equal(yellowAt35.label, 'RSI 35.0');
+  assert.equal(yellowAt35.tier, 'yellow');
+  assert.equal(yellowAt35.textColor, '#A16207');
+
+  const neutralAt40 = getRsi14Summary(40, true);
+  assert.equal(neutralAt40.label, 'RSI 40.0');
+  assert.equal(neutralAt40.tier, 'neutral');
+  assert.equal(neutralAt40.textColor, null);
+
+  for (const bad of [null, undefined, NaN, -1, 101]) {
+    const unavailable = getRsi14Summary(bad);
+    assert.equal(unavailable.label, 'RSI —');
+    assert.equal(unavailable.tier, 'neutral');
+    assert.equal(unavailable.value, null);
+  }
 });

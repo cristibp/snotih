@@ -53,7 +53,9 @@ async function mockApi(page, { authenticated = false, brokenHistory = false } = 
       quotes: Object.fromEntries(symbols.map(symbol => [symbol, {
         symbol, name: symbol, price: 212, change: 2, changePercent: 1,
         high: 213, low: 199, open: 200, previousClose: 210,
-        fiftyTwoWeekHigh: 250, fiftyTwoWeekLow: 150, currency: 'USD',
+        fiftyTwoWeekHigh: 250, fiftyTwoWeekLow: 150,
+        rsi14: { AAPL: 52.4, MSFT: 38.2, NVDA: 32.5, SPY: 27.8 }[symbol] ?? null,
+        currency: 'USD',
         timestamp: Math.floor(Date.now() / 1000), source: 'yahoo',
       }])),
     };
@@ -179,6 +181,13 @@ test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', 
   await expect(second).toBeVisible();
   await expect(page.getByTestId('bloomberg-52w-AAPL')).toContainText('52W: 150.0 - 250.0');
   await expect(page.getByTestId('bloomberg-52w-AAPL')).toContainText('+41.3% vs L');
+  await expect(page.getByTestId('bloomberg-rsi-AAPL')).toContainText('RSI 52.4');
+  await expect(page.getByTestId('bloomberg-rsi-MSFT')).toContainText('RSI 38.2');
+  await expect(page.getByTestId('bloomberg-rsi-NVDA')).toContainText('RSI 32.5');
+  await expect(page.getByTestId('bloomberg-rsi-SPY')).toContainText('RSI 27.8');
+  await expect(page.getByTestId('bloomberg-rsi-MSFT').locator('div,span').last()).toHaveCSS('color', 'rgb(161, 98, 7)');
+  await expect(page.getByTestId('bloomberg-rsi-NVDA').locator('div,span').last()).toHaveCSS('color', 'rgb(234, 88, 12)');
+  await expect(page.getByTestId('bloomberg-rsi-SPY').locator('div,span').last()).toHaveCSS('color', 'rgb(220, 38, 38)');
   await expect.poll(async () => {
     const a = await first.boundingBox();
     const b = await second.boundingBox();

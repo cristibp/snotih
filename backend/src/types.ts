@@ -295,6 +295,8 @@ export interface MarketQuote {
   fiftyTwoWeekHigh?: number | null;
   /** 52-week low price; null when unavailable. */
   fiftyTwoWeekLow?: number | null;
+  /** 14-day Wilder's RSI from daily closes; null when unavailable. */
+  rsi14?: number | null;
   price: number;
   change: number;
   changePercent: number;

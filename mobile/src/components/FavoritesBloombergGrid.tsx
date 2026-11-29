@@ -28,6 +28,7 @@ import {
   sortBloombergFavorites,
 } from '../services/bloombergSort';
 import { get52WeekSummary } from '../services/bloomberg52Week';
+import { getRsi14Summary } from '../services/bloombergRsi';
 import { useTheme } from '../theme/ThemeContext';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
@@ -463,6 +464,7 @@ export default function FavoritesBloombergGrid({
     const dayLow = quote?.low ?? 0;
     const dayHigh = quote?.high ?? 0;
     const week52 = get52WeekSummary(quote, price);
+    const rsi14 = getRsi14Summary(quote?.rsi14, isBlack);
 
     // Dimensiuni grafic SVG (mai inalt in modul Kiosk pentru vizibilitate sporita)
     const svgWidth = Math.max(cardWidth - 16, 120);
@@ -607,6 +609,21 @@ export default function FavoritesBloombergGrid({
               >
                 P/E {peLabel}
               </Text>
+              <View
+                testID={`bloomberg-rsi-${symbol}`}
+                style={[styles.rsiPill, { backgroundColor: rsi14.backgroundColor }]}
+                accessibilityLabel={rsi14.accessibilityLabel}
+              >
+                <Text
+                  style={[
+                    styles.rsiText,
+                    { color: rsi14.textColor ?? colors.textMuted },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {rsi14.label}
+                </Text>
+              </View>
             </View>
             <View style={styles.quoteMetaRow}>
               <View style={[styles.sourceBadge, { backgroundColor: sourceBadgeColor }]}>
@@ -1519,6 +1536,15 @@ const styles = StyleSheet.create({
   peText: {
     fontSize: 10,
     fontWeight: '600',
+  },
+  rsiPill: {
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  rsiText: {
+    fontSize: 9,
+    fontWeight: '700',
   },
   sourceBadge: {
     paddingHorizontal: 3.5,

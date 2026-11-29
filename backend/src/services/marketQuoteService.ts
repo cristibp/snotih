@@ -2,6 +2,7 @@ import axios from 'axios';
 import { MarketQuote, WatchlistSymbolMeta } from '../types';
 import { watchlistConfig } from '../config/watchlistConfig';
 import { getPriceEarnings } from './marketFundamentalsService';
+import { calculateRSI } from './rsiService';
 
 const HTTP_HEADERS = {
   'User-Agent':
@@ -24,13 +25,22 @@ interface Range52WeekCacheEntry {
   expiresAt: number;
 }
 
+interface Rsi14CacheEntry {
+  value: number | null;
+  expiresAt: number;
+}
+
 const RANGE_52W_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const RANGE_52W_RETRY_TTL_MS = 5 * 60 * 1000;
+const RSI_14_CACHE_TTL_MS = 15 * 60 * 1000;
+const RSI_14_RETRY_TTL_MS = 5 * 60 * 1000;
 
 // In-memory cache pentru cotatii
 const quoteMemoryCache = new Map<string, CacheEntry>();
 const range52WeekCache = new Map<string, Range52WeekCacheEntry>();
 const range52WeekPending = new Map<string, Promise<Range52Week>>();
+const rsi14Cache = new Map<string, Rsi14CacheEntry>();
+const rsi14Pending = new Map<string, Promise<number | null>>();
 
 function parsePositiveMetric(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
@@ -42,10 +52,15 @@ function parsePositiveMetric(value: unknown): number | null {
 export function resetQuoteCache(): void {
   quoteMemoryCache.clear();
   range52WeekCache.clear();
+  rsi14Cache.clear();
 }
 
 export function reset52WeekRangeCache(): void {
   range52WeekCache.clear();
+}
+
+export function resetRsi14Cache(): void {
+  rsi14Cache.clear();
 }
 
 /**
@@ -225,6 +240,66 @@ export async function get52WeekRange(symbol: string): Promise<Range52Week> {
 }
 
 /**
+ * Fetches and caches 14-day Wilder's RSI computed from daily Yahoo Finance closes.
+ */
+export async function getDailyRsi14(symbol: string): Promise<number | null> {
+  const cleanSym = symbol.trim().toUpperCase();
+  if (!cleanSym) {
+    return null;
+  }
+
+  const now = Date.now();
+  const cached = rsi14Cache.get(cleanSym);
+  if (cached && now < cached.expiresAt) {
+    return cached.value;
+  }
+
+  const inFlight = rsi14Pending.get(cleanSym);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const request = (async (): Promise<number | null> => {
+    try {
+      const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cleanSym)}?range=3mo&interval=1d`;
+      const res = await axios.get(url, {
+        timeout: watchlistConfig.httpTimeoutMs + 2000,
+        headers: HTTP_HEADERS,
+      });
+
+      const result = res.data?.chart?.result?.[0];
+      const rawCloses = result?.indicators?.quote?.[0]?.close as (number | null)[] | undefined;
+      if (!Array.isArray(rawCloses)) {
+        throw new Error('Missing daily closes');
+      }
+
+      const validCloses = rawCloses.filter(
+        (c): c is number => typeof c === 'number' && Number.isFinite(c) && c > 0
+      );
+      const value = validCloses.length >= 15 ? calculateRSI(validCloses, 14) : null;
+
+      rsi14Cache.set(cleanSym, {
+        value,
+        expiresAt: Date.now() + RSI_14_CACHE_TTL_MS,
+      });
+      return value;
+    } catch {
+      const value = cached?.value ?? null;
+      rsi14Cache.set(cleanSym, {
+        value,
+        expiresAt: Date.now() + RSI_14_RETRY_TTL_MS,
+      });
+      return value;
+    } finally {
+      rsi14Pending.delete(cleanSym);
+    }
+  })();
+
+  rsi14Pending.set(cleanSym, request);
+  return request;
+}
+
+/**
  * Obtine cotatia pentru un simbol cu caching si logica primar (Finnhub) -> fallback (Yahoo).
  */
 export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = false): Promise<MarketQuote> {
@@ -253,14 +328,16 @@ export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = 
   if (quote) {
     const needs52Week =
       quote.fiftyTwoWeekHigh === undefined && quote.fiftyTwoWeekLow === undefined;
-    const [fundamentals, range52Week] = await Promise.all([
+    const [fundamentals, range52Week, rsi14] = await Promise.all([
       getPriceEarnings(cleanSym),
       needs52Week ? get52WeekRange(cleanSym) : Promise.resolve(null),
+      getDailyRsi14(cleanSym),
     ]);
     quote = {
       ...quote,
       ...fundamentals,
       ...(range52Week ?? {}),
+      rsi14,
     };
     quoteMemoryCache.set(cleanSym, {
       quote,
