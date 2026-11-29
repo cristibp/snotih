@@ -63,6 +63,87 @@ async function mockApi(page, { authenticated = false, brokenHistory = false } = 
       symbol: url.pathname.split('/').pop(), currency: 'USD', range: url.searchParams.get('range'),
       interval: url.searchParams.get('interval'), candles, previousClose: 210,
     };
+    else if (url.pathname.startsWith('/api/watchlist/composite-score/')) {
+      const sym = url.pathname.split('/').pop();
+      const refreshed = url.searchParams.get('refresh') === 'true';
+      body = {
+        symbol: sym,
+        companyName: sym === 'MSFT' ? 'Microsoft Corporation' : `${sym} Corp`,
+        price: refreshed ? 215.5 : 212.0,
+        currency: 'USD',
+        lastUpdated: new Date().toISOString(),
+        cached: false,
+        compositeScore: refreshed ? 78 : 76,
+        scoreTier: 'high',
+        gate: {
+          passed: true,
+          status: 'PASSED',
+          reasons: [],
+          ttmFcf: 74000000000,
+          interestCoverage: 28.5,
+        },
+        factors: [
+          {
+            key: 'fcfYield',
+            name: 'FCF Yield',
+            baseWeight: 0.25,
+            effectiveWeight: 0.25,
+            rawValue: 5.4,
+            rawDisplay: '5.4%',
+            subScore: 67.5,
+            weightedPoints: 16.9,
+            available: true,
+          },
+          {
+            key: 'roic',
+            name: 'ROIC',
+            baseWeight: 0.20,
+            effectiveWeight: 0.20,
+            rawValue: 18.2,
+            rawDisplay: '18.2%',
+            subScore: 66.0,
+            weightedPoints: 13.2,
+            available: true,
+          },
+          {
+            key: 'balanceSheetSafety',
+            name: 'Balance Sheet Safety',
+            baseWeight: 0.15,
+            effectiveWeight: 0.15,
+            rawValue: 1.2,
+            rawDisplay: '1.2x',
+            subScore: 76.0,
+            weightedPoints: 11.4,
+            available: true,
+          },
+          {
+            key: 'longTermTrend',
+            name: 'Long-Term Trend',
+            baseWeight: 0.25,
+            effectiveWeight: 0.25,
+            rawValue: 6.5,
+            rawDisplay: '+6.5% vs 200 SMA',
+            subScore: 86.0,
+            weightedPoints: 21.5,
+            available: true,
+          },
+          {
+            key: 'entryMomentum',
+            name: 'Entry Momentum',
+            baseWeight: 0.15,
+            effectiveWeight: 0.15,
+            rawValue: 41.0,
+            rawDisplay: 'RSI 41.0',
+            subScore: 100.0,
+            weightedPoints: 15.0,
+            available: true,
+          },
+        ],
+        isFinancialOrReit: false,
+        hasSecFilings: true,
+        notices: [],
+      };
+    }
     // Optional data panels must also survive an unavailable API.
     else status = 503;
     return route.fulfill({ status, headers, contentType: 'application/json', body: JSON.stringify(body) });
@@ -269,5 +350,61 @@ test('Google is default login mode and user/pass mode authenticates against back
   await page.getByTestId('login-submit-btn').click();
   await expect(page.getByLabel('Sign out')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('@snotih_session_token'))).toBe('user-pass-token');
+  expect(errors).toEqual([]);
+});
+
+test('composite score action opens breakdown modal without triggering row selection and caches per session', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const requests = await mockApi(page, { authenticated: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+  await expect(page.getByText('AAPL', { exact: true }).first()).toBeVisible();
+
+  // Click Composite Score button on MSFT card in sidebar (should NOT switch chart away from AAPL)
+  const msftBtn = page.getByTestId('composite-score-btn-MSFT').first();
+  await expect(msftBtn).toBeVisible();
+  await msftBtn.click();
+
+  const modal = page.getByTestId('composite-score-modal');
+  await expect(modal).toBeVisible();
+  expect(requests.some(r => r.path === '/api/watchlist/history/MSFT')).toBe(false);
+  await expect(page.getByTestId('composite-score-badge')).toContainText('76');
+  await expect(page.getByTestId('composite-score-gate')).toContainText('Gate Passed');
+  await expect(page.getByTestId('composite-factor-fcfYield')).toContainText('FCF Yield (25%)');
+  await expect(page.getByTestId('composite-factor-fcfYield')).toContainText('5.4%');
+  await expect(page.getByTestId('composite-factor-fcfYield')).toContainText('+16.9 pts');
+  await expect(page.getByTestId('composite-factor-entryMomentum')).toContainText('RSI 41.0');
+
+  const scoreReqsBeforeClose = requests.filter(r => r.path === '/api/watchlist/composite-score/MSFT');
+  expect(scoreReqsBeforeClose.length).toBe(1);
+
+  await page.getByTestId('composite-score-close-btn').click();
+  await expect(modal).toBeHidden();
+
+  // Reopen MSFT: should serve from session cache instantly with no new network request
+  await msftBtn.click();
+  await expect(modal).toBeVisible();
+  expect(requests.filter(r => r.path === '/api/watchlist/composite-score/MSFT').length).toBe(1);
+
+  // Recalculate / Refresh bypasses cache and displays updated figures
+  await page.getByTestId('composite-score-refresh-btn').click();
+  await expect(page.getByTestId('composite-score-badge')).toContainText('78');
+  expect(requests.filter(r => r.path === '/api/watchlist/composite-score/MSFT').length).toBe(2);
+
+  await page.getByTestId('composite-score-close-btn').click();
+  await expect(modal).toBeHidden();
+
+  // Also verify trigger button in Bloomberg Grid tiles
+  await page.getByText('Bloomberg', { exact: true }).click();
+  const nvdaGridBtn = page.getByTestId('bloomberg-tile-NVDA').getByTestId('composite-score-btn-NVDA');
+  await expect(nvdaGridBtn).toBeVisible();
+  await nvdaGridBtn.click();
+  await expect(modal).toBeVisible();
+  await expect(modal).toContainText('NVDA');
+  await page.getByTestId('composite-score-close-btn').click();
+  await expect(modal).toBeHidden();
   expect(errors).toEqual([]);
 });

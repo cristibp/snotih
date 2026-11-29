@@ -437,4 +437,74 @@ export interface FavoriteListsFile {
   lists: FavoriteList[];
 }
 
+// ─── Composite Score (SEC EDGAR Fundamentals + Technicals) ───
+
+export type CompositeFactorKey =
+  | 'fcfYield'
+  | 'roic'
+  | 'balanceSheetSafety'
+  | 'longTermTrend'
+  | 'entryMomentum';
+
+export interface CompositeScoreFactor {
+  key: CompositeFactorKey;
+  name: string;
+  baseWeight: number;
+  effectiveWeight: number;
+  rawValue: number | null;
+  rawDisplay: string;
+  subScore: number | null;
+  weightedPoints: number | null;
+  available: boolean;
+  note?: string;
+}
+
+export interface CompositeScoreGate {
+  passed: boolean;
+  status: 'PASSED' | 'FAILED' | 'NOT_APPLICABLE';
+  reasons: string[];
+  ttmFcf: number | null;
+  interestCoverage: number | null;
+}
+
+export interface CompositeScoreResponse {
+  symbol: string;
+  companyName: string;
+  price: number | null;
+  currency: string;
+  lastUpdated: string;
+  cached: boolean;
+  compositeScore: number | null;
+  scoreTier: 'high' | 'medium' | 'low' | 'unavailable';
+  gate: CompositeScoreGate;
+  factors: CompositeScoreFactor[];
+  isFinancialOrReit: boolean;
+  hasSecFilings: boolean;
+  cik?: string;
+  sic?: string;
+  sicDescription?: string;
+  notices: string[];
+  fundamentalsSummary?: {
+    ttmOperatingCashFlow: number | null;
+    ttmCapEx: number | null;
+    ttmFcf: number | null;
+    dilutedSharesRaw: number | null;
+    dilutedSharesSplitAdjusted: number | null;
+    splitMultiplierApplied: number;
+    marketCap: number | null;
+    ttmOperatingIncome: number | null;
+    effectiveTaxRate: number | null;
+    nopat: number | null;
+    investedCapital: number | null;
+    totalDebt: number | null;
+    cashAndShortTermInvestments: number | null;
+    netDebt: number | null;
+    ttmInterestExpense: number | null;
+    sma200: number | null;
+    rsi14: number | null;
+    asOfPeriodEnd?: string;
+  };
+}
+
+
 

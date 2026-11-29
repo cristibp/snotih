@@ -7,6 +7,7 @@ import { TouchableOpacity, View } from '../compat/layout';
 import Svg, { Path } from 'react-native-svg';
 import { CandlePoint, MarketQuote } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
+import CompositeScoreButton from './CompositeScoreButton';
 
 interface FavoriteCardProps {
   symbol: string;
@@ -14,6 +15,8 @@ interface FavoriteCardProps {
   isSelected: boolean;
   onSelect: (symbol: string) => void;
   candles?: CandlePoint[];
+  onCalculateScore?: (symbol: string) => void;
+  isCalculatingScore?: boolean;
 }
 
 export default function FavoriteCard({
@@ -22,6 +25,8 @@ export default function FavoriteCard({
   isSelected,
   onSelect,
   candles,
+  onCalculateScore,
+  isCalculatingScore = false,
 }: FavoriteCardProps) {
   const { colors, isBlack } = useTheme();
 
@@ -104,12 +109,22 @@ export default function FavoriteCard({
           ) : null}
         </View>
 
-        <Text
-          style={[styles.priceText, { color: colors.text }]}
-          numberOfLines={1}
-        >
-          {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
-        </Text>
+        <View style={styles.priceActionsRow}>
+          <Text
+            style={[styles.priceText, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
+          </Text>
+          {onCalculateScore ? (
+            <CompositeScoreButton
+              symbol={symbol}
+              isLoading={isCalculatingScore}
+              onPress={onCalculateScore}
+              size="compact"
+            />
+          ) : null}
+        </View>
       </View>
 
       {/* Mini graphical price-range bar or sparkline for favorite */}
@@ -215,6 +230,11 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  priceActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   priceText: {
     fontSize: 13,

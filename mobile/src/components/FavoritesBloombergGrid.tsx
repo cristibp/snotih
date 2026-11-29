@@ -31,6 +31,9 @@ import {
 import { get52WeekSummary } from '../services/bloomberg52Week';
 import { getRsi14Summary } from '../services/bloombergRsi';
 import { useTheme } from '../theme/ThemeContext';
+import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
+import CompositeScoreButton from './CompositeScoreButton';
+import CompositeScoreModal from './CompositeScoreModal';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
 const TIMEFRAME_STORAGE_KEY = '@watchlist_bloomberg_timeframe';
@@ -108,6 +111,8 @@ interface FavoritesBloombergGridProps {
   countdown?: number;
   isRefreshing?: boolean;
   onManualRefresh?: () => void;
+  onCalculateScore?: (symbol: string) => void;
+  calculatingScoreSymbol?: string | null;
 }
 
 interface MiniChartData {
@@ -180,8 +185,15 @@ export default function FavoritesBloombergGrid({
   countdown,
   isRefreshing,
   onManualRefresh,
+  onCalculateScore,
+  calculatingScoreSymbol,
 }: FavoritesBloombergGridProps) {
   const { colors, isBlack } = useTheme();
+  const internalScoreDialog = useCompositeScoreDialog();
+  const handleOpenCompositeScore = onCalculateScore || internalScoreDialog.openCompositeScore;
+  const activeScoringSymbol = onCalculateScore
+    ? calculatingScoreSymbol
+    : internalScoreDialog.loadingSymbol;
   const [selectedTf, setSelectedTf] = useState<string>(readInitialTimeframe);
   const [gridWidth, setGridWidth] = useState<number>(540);
   const [histories, setHistories] = useState<Record<string, MiniChartData>>({});
@@ -670,6 +682,13 @@ export default function FavoritesBloombergGrid({
           </View>
 
           <View style={styles.tileHeaderActions}>
+            <CompositeScoreButton
+              symbol={symbol}
+              isLoading={activeScoringSymbol === symbol}
+              onPress={handleOpenCompositeScore}
+              size="compact"
+            />
+
             <TouchableOpacity
               style={[
                 styles.miniRefreshBtn,
@@ -1382,6 +1401,19 @@ export default function FavoritesBloombergGrid({
           </View>
         </View>
       </Modal>
+
+      {!onCalculateScore && (
+        <CompositeScoreModal
+          visible={internalScoreDialog.visible}
+          symbol={internalScoreDialog.symbol}
+          quote={internalScoreDialog.symbol ? quotes[internalScoreDialog.symbol] : undefined}
+          data={internalScoreDialog.data}
+          isLoading={internalScoreDialog.isLoading}
+          error={internalScoreDialog.error}
+          onRefresh={internalScoreDialog.refreshCompositeScore}
+          onClose={internalScoreDialog.closeCompositeScore}
+        />
+      )}
     </View>
   );
 }

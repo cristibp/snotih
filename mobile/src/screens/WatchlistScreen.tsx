@@ -11,8 +11,10 @@ import FavoriteListPicker from '../components/FavoriteListPicker';
 import FavoritesBloombergGrid from '../components/FavoritesBloombergGrid';
 import FavoritesComparisonChart from '../components/FavoritesComparisonChart';
 import FavoritesSetupModal from '../components/FavoritesSetupModal';
+import CompositeScoreModal from '../components/CompositeScoreModal';
 import PollingDropdown from '../components/PollingDropdown';
 import WatchlistChart from '../components/WatchlistChart';
+import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
 import { useFavoriteLists } from '../hooks/useFavoriteLists';
 import { useWatchlistPolling } from '../hooks/useWatchlistPolling';
 import { useTheme } from '../theme/ThemeContext';
@@ -42,6 +44,7 @@ export default function WatchlistScreen({
   const [mobileSubMode, setMobileSubMode] = useState<MobileSubMode>('chart');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [internalKioskMode, setInternalKioskMode] = useState<boolean>(false);
+  const scoreDialog = useCompositeScoreDialog();
 
   const isKiosk = externalKioskMode !== undefined ? externalKioskMode : internalKioskMode;
 
@@ -402,6 +405,8 @@ export default function WatchlistScreen({
               countdown={countdown}
               isRefreshing={isRefreshing}
               onManualRefresh={manualRefresh}
+              onCalculateScore={scoreDialog.openCompositeScore}
+              calculatingScoreSymbol={scoreDialog.loadingSymbol}
             />
           ) : mobileSubMode === 'cards' ? (
             // Full width vertical card list on mobile
@@ -456,6 +461,8 @@ export default function WatchlistScreen({
                     quote={quotes[sym]}
                     isSelected={sym === selectedSymbol}
                     onSelect={handleSelectFavoriteCard}
+                    onCalculateScore={scoreDialog.openCompositeScore}
+                    isCalculatingScore={scoreDialog.loadingSymbol === sym}
                   />
                 ))
               )}
@@ -544,6 +551,17 @@ export default function WatchlistScreen({
           allLists={allLists}
           activeListId={activeListId}
           onSwitchList={switchList}
+        />
+
+        <CompositeScoreModal
+          visible={scoreDialog.visible}
+          symbol={scoreDialog.symbol}
+          quote={scoreDialog.symbol ? quotes[scoreDialog.symbol] : undefined}
+          data={scoreDialog.data}
+          isLoading={scoreDialog.isLoading}
+          error={scoreDialog.error}
+          onRefresh={scoreDialog.refreshCompositeScore}
+          onClose={scoreDialog.closeCompositeScore}
         />
       </View>
     );
@@ -674,6 +692,8 @@ export default function WatchlistScreen({
                       quote={quotes[sym]}
                       isSelected={sym === selectedSymbol}
                       onSelect={setSelectedSymbol}
+                      onCalculateScore={scoreDialog.openCompositeScore}
+                      isCalculatingScore={scoreDialog.loadingSymbol === sym}
                     />
                   ))
                 )}
@@ -843,6 +863,8 @@ export default function WatchlistScreen({
               countdown={countdown}
               isRefreshing={isRefreshing}
               onManualRefresh={manualRefresh}
+              onCalculateScore={scoreDialog.openCompositeScore}
+              calculatingScoreSymbol={scoreDialog.loadingSymbol}
             />
           ) : selectedSymbol ? (
             <WatchlistChart
@@ -877,6 +899,17 @@ export default function WatchlistScreen({
         allLists={allLists}
         activeListId={activeListId}
         onSwitchList={switchList}
+      />
+
+      <CompositeScoreModal
+        visible={scoreDialog.visible}
+        symbol={scoreDialog.symbol}
+        quote={scoreDialog.symbol ? quotes[scoreDialog.symbol] : undefined}
+        data={scoreDialog.data}
+        isLoading={scoreDialog.isLoading}
+        error={scoreDialog.error}
+        onRefresh={scoreDialog.refreshCompositeScore}
+        onClose={scoreDialog.closeCompositeScore}
       />
     </View>
   );

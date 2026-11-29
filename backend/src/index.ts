@@ -44,6 +44,7 @@ import { getQuotesForSymbols, searchMarketSymbols } from './services/marketQuote
 import { fetchWatchlistCandles } from './services/marketHistoryService';
 import { fetchWatchlistVolumeSummary } from './services/marketVolumeService';
 import { getMarketEvents } from './services/marketEventsService';
+import { getCompositeScore } from './services/compositeScoreService';
 import {
   evaluateGlobalSignals,
   sendGlobalSignalsDiscordAlert,
@@ -1228,6 +1229,30 @@ app.get('/api/watchlist/history/:symbol', async (req, res) => {
     console.error(`Eroare la /api/watchlist/history/${req.params.symbol}:`, err);
     return res.status(500).json({
       error: 'Eroare la obtinerea istoricului graficului.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * GET /api/watchlist/composite-score/:symbol
+ * Query: ?refresh=true
+ * Calculeaza scorul compus (0-100) din date fundamentale SEC EDGAR + indicatori tehnici Yahoo.
+ */
+app.get('/api/watchlist/composite-score/:symbol', async (req, res) => {
+  try {
+    const symbol = req.params.symbol;
+    if (!symbol) {
+      return res.status(400).json({ error: 'Parametrul symbol este obligatoriu.' });
+    }
+
+    const forceRefresh = req.query.refresh === 'true' || req.query.force === 'true';
+    const scoreData = await getCompositeScore(symbol, forceRefresh);
+    return res.json(scoreData);
+  } catch (err: any) {
+    console.error(`Eroare la /api/watchlist/composite-score/${req.params.symbol}:`, err);
+    return res.status(500).json({
+      error: 'Eroare la calcularea scorului compus.',
       message: err?.message || String(err),
     });
   }

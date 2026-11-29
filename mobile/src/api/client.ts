@@ -17,6 +17,7 @@ import {
   WatchlistHistoryResponse,
   FavoriteList,
   FavoriteListsFile,
+  CompositeScoreResponse,
 } from './types';
 
 // Inlocuieste cu URL-ul real oferit de Render dupa deployment.
@@ -469,4 +470,28 @@ export async function setDefaultFavoriteList(listId: string): Promise<{ success:
   }
   return await response.json();
 }
+
+/**
+ * Calculeaza sau preia din cache-ul backend scorul compus (0-100) pentru un simbol.
+ */
+export async function fetchCompositeScore(
+  symbol: string,
+  forceRefresh: boolean = false
+): Promise<CompositeScoreResponse> {
+  const cleanSym = symbol.trim().toUpperCase();
+  const query = forceRefresh ? '?refresh=true' : '';
+  const response = await fetch(
+    `${API_BASE_URL}/api/watchlist/composite-score/${encodeURIComponent(cleanSym)}${query}`
+  );
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(
+      (body as any)?.message ||
+        (body as any)?.error ||
+        `Nu s-a putut calcula scorul compus pentru ${cleanSym} (status ${response.status})`
+    );
+  }
+  return (await response.json()) as CompositeScoreResponse;
+}
+
 
