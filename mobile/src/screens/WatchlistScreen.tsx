@@ -36,7 +36,7 @@ export default function WatchlistScreen({
   onToggleKiosk: externalToggleKiosk,
 }: WatchlistScreenProps) {
   const { colors, isBlack } = useTheme();
-  const { isPhone, isLandscape, isAllview, width } = useDevice();
+  const { isMobilePortrait: isMobileView, isNarrowPhone, isCompactHeight } = useDevice();
   const [setupModalVisible, setSetupModalVisible] = useState<boolean>(false);
   const [setupInitialQuery, setSetupInitialQuery] = useState<string>('');
   const [sidebarSearch, setSidebarSearch] = useState<string>('');
@@ -47,9 +47,6 @@ export default function WatchlistScreen({
   const scoreDialog = useCompositeScoreDialog();
 
   const isKiosk = externalKioskMode !== undefined ? externalKioskMode : internalKioskMode;
-
-  // Modul compact de telefon (portrait sau lățime mică sub 680px)
-  const isMobileView = (isPhone && !isLandscape) || (width < 680 && !isAllview);
 
   const handleToggleKiosk = (enable?: boolean) => {
     const next = enable !== undefined ? enable : !isKiosk;
@@ -155,40 +152,48 @@ export default function WatchlistScreen({
     return (
       <View style={[styles.containerMobile, { backgroundColor: colors.background }]}>
         {/* Top Control Bar for Mobile */}
-        <View style={styles.mobileControlBar}>
+        <View style={[styles.mobileControlBar, isCompactHeight && styles.mobileControlBarCompact]}>
           <View style={styles.mobileViewTabs}>
             {(['detail', 'grid', 'compare'] as ViewMode[]).map((mode) => {
               const active = viewMode === mode;
+              const label = isNarrowPhone
+                ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Blmg' : 'Comp.'
+                : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ';
               return (
                 <TouchableOpacity
                   key={mode}
                   style={[
                     styles.mobileViewTab,
+                    isNarrowPhone && styles.mobileViewTabNarrow,
                     active && [styles.viewModeTabActive, { backgroundColor: isBlack ? '#334155' : '#FFFFFF' }],
                   ]}
                   onPress={() => setViewMode(mode)}
                   activeOpacity={0.7}
+                  accessibilityLabel={mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ'}
                 >
                   <Text
                     style={[
                       styles.mobileViewTabText,
+                      isNarrowPhone && styles.mobileViewTabTextNarrow,
                       {
                         color: active ? colors.text : colors.textMuted,
                         fontWeight: active ? '700' : '500',
                       },
                     ]}
+                    numberOfLines={1}
                   >
-                    {mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ'}
+                    {label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          <View style={styles.mobileRightActions}>
+          <View style={[styles.mobileRightActions, isNarrowPhone && styles.mobileRightActionsNarrow]}>
             <TouchableOpacity
               style={[
                 styles.kioskScreenBtn,
+                isNarrowPhone && styles.kioskScreenBtnNarrow,
                 isKiosk && { backgroundColor: '#EF4444', borderColor: '#EF4444' },
                 !isKiosk && {
                   backgroundColor: isBlack ? '#1E293B' : colors.card,
@@ -206,7 +211,7 @@ export default function WatchlistScreen({
                   { color: isKiosk ? '#FFFFFF' : colors.text },
                 ]}
               >
-                {isKiosk ? '✕ Ieșire' : '⛶ Kiosk'}
+                {isNarrowPhone ? (isKiosk ? '✕' : '⛶') : (isKiosk ? '✕ Ieșire' : '⛶ Kiosk')}
               </Text>
             </TouchableOpacity>
 
@@ -1115,14 +1120,18 @@ const styles = StyleSheet.create({
   containerMobile: {
     flex: 1,
     paddingHorizontal: 6,
-    paddingTop: 6,
+    paddingTop: 4,
     paddingBottom: 2,
   },
   mobileControlBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
+    gap: 4,
+  },
+  mobileControlBarCompact: {
+    marginBottom: 3,
   },
   mobileViewTabs: {
     flexDirection: 'row',
@@ -1130,32 +1139,48 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(150, 150, 150, 0.12)',
     padding: 2,
     gap: 2,
+    flexShrink: 1,
   },
   mobileViewTab: {
     paddingHorizontal: 7,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: 5,
+  },
+  mobileViewTabNarrow: {
+    paddingHorizontal: 5,
+    paddingVertical: 3,
   },
   mobileViewTabText: {
     fontSize: 11,
   },
+  mobileViewTabTextNarrow: {
+    fontSize: 10,
+  },
   mobileRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
+  },
+  mobileRightActionsNarrow: {
+    gap: 4,
+  },
+  kioskScreenBtnNarrow: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
   mobileTickerSection: {
-    marginBottom: 6,
+    marginBottom: 4,
   },
   mobileTickerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
     gap: 6,
   },
   mobileListPickerWrap: {
     flex: 1,
+    minWidth: 0,
   },
   mobileSubmodeToggle: {
     flexDirection: 'row',
@@ -1180,14 +1205,14 @@ const styles = StyleSheet.create({
   },
   mobileTickerScroll: {
     flexDirection: 'row',
-    gap: 6,
-    paddingVertical: 2,
+    gap: 5,
+    paddingVertical: 1,
   },
   mobileTickerChip: {
-    minWidth: 84,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 8,
+    minWidth: 74,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 7,
     justifyContent: 'center',
   },
   chipTopRow: {

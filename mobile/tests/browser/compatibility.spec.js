@@ -457,3 +457,47 @@ test('WatchlistChart interactive Measure Tool (Ruler) displays delta Y, %, and d
   await expect(overlay).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('mobile portrait uses compact floating bottom pill, collapsible handle, and unified header menu', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/');
+
+  const dock = page.getByTestId('mobile-bottom-pill-dock');
+  await expect(dock).toBeVisible();
+
+  const dockBox = await dock.boundingBox();
+  expect(dockBox).not.toBeNull();
+  expect(dockBox.height).toBeLessThanOrEqual(46);
+
+  const activePillTab = page.getByTestId('bottom-tab-rates');
+  const inactivePillTab = page.getByTestId('bottom-tab-watchlist');
+  await expect(activePillTab).toContainText('Curs');
+  await expect(inactivePillTab).not.toContainText('Watch');
+
+  // Switch to Watchlist via bottom pill and check narrow mobile toolbar fits cleanly
+  await inactivePillTab.click();
+  await expect(inactivePillTab).toContainText('Watch');
+  await expect(page.getByText('AAPL', { exact: true }).first()).toBeVisible();
+  const kioskBtn = page.getByRole('button', { name: 'Ecran complet Kiosk' });
+  const kioskBox = await kioskBtn.boundingBox();
+  expect(kioskBox).not.toBeNull();
+  expect(kioskBox.x + kioskBox.width).toBeLessThanOrEqual(375);
+
+  // Collapse and expand bottom pill
+  await page.getByTestId('mobile-bottom-pill-collapse').click();
+  await expect(dock).toBeHidden();
+  const expandHandle = page.getByTestId('mobile-bottom-pill-expand');
+  await expect(expandHandle).toBeVisible();
+  await expandHandle.click();
+  await expect(dock).toBeVisible();
+
+  // Unified header menu hosts device profile and sign out
+  await page.getByTestId('mobile-menu-btn').click();
+  await expect(page.getByTestId('mobile-menu-device-profile')).toBeVisible();
+  await page.getByTestId('mobile-menu-logout').click();
+  await expect(page.getByText('Sign in with Google', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});

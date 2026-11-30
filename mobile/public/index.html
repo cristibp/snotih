@@ -9,8 +9,13 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <title>%WEB_TITLE%</title>
     <style>
-      html, body, #root { width: 100%; height: 100%; margin: 0; }
-      body { overflow: hidden; font-family: Arial, sans-serif; }
+      html, body, #root { width: 100%; height: 100%; height: 100dvh; margin: 0; }
+      body {
+        overflow: hidden;
+        font-family: Arial, sans-serif;
+        box-sizing: border-box;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
       #root { display: flex; display: -webkit-flex; }
       #startup-status { position: fixed; z-index: 10000; top: 0; right: 0; bottom: 0; left: 0; padding: 32px; background: #f8fafc; color: #0f172a; }
       #startup-help { display: none; }
@@ -27,28 +32,31 @@
       </div>
       <noscript>Enable JavaScript in your browser to open the app.</noscript>
     </div>
-    <div id="root"></div>
-    <script>
-      (function () {
-        var ready = false;
-        function showFailure() {
-          if (ready) return;
-          document.getElementById('startup-message').textContent = 'The app could not start. Check your connection, then reload. Browser compatibility details can help diagnose this problem.';
-          document.getElementById('startup-help').style.display = 'block';
-        }
-        var timer = window.setTimeout(showFailure, 20000);
-        window.addEventListener('error', showFailure, true);
-        window.addEventListener('unhandledrejection', showFailure);
-        window.__snotihReady = function () {
-          ready = true;
-          window.clearTimeout(timer);
-          window.removeEventListener('error', showFailure, true);
-          window.removeEventListener('unhandledrejection', showFailure);
-          document.getElementById('startup-status').style.display = 'none';
-        };
-      }());
-    </script>
-    <!-- Must precede Expo's injected app scripts, including Metro's bootstrap. -->
-    <script src="./compat-polyfills.js"></script>
-  </body>
+    <noscript>Enable JavaScript in your browser to open the app.</noscript>
+  </div>
+  <div id="root"></div>
+  <script>
+    (function () {
+      var ready = false;
+      function showFailure() {
+        if (ready) return;
+        document.getElementById('startup-message').textContent = 'The app could not start. Check your connection, then reload. Browser compatibility details can help diagnose this problem.';
+        document.getElementById('startup-help').style.display = 'block';
+      }
+      var timer = window.setTimeout(showFailure, 20000);
+      window.addEventListener('error', showFailure, true);
+      window.addEventListener('unhandledrejection', showFailure);
+      window.__snotihReady = function () {
+        ready = true;
+        window.clearTimeout(timer);
+        window.removeEventListener('error', showFailure, true);
+        window.removeEventListener('unhandledrejection', showFailure);
+        document.getElementById('startup-status').style.display = 'none';
+      };
+    }());
+  </script>
+  <!-- Must precede Expo's injected app scripts, including Metro's bootstrap. -->
+  <script src="./compat-polyfills.js"></script>
+</body>
+
 </html>

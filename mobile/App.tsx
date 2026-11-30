@@ -28,6 +28,7 @@ import {
 
 export type TabType = 'rates' | 'watchlist' | 'trading' | 'recession' | 'signals' | 'settings';
 export const TAB_STORAGE_KEY = '@snotih_app_active_tab';
+export const BOTTOM_NAV_COLLAPSED_KEY = '@snotih_bottom_nav_collapsed';
 
 const TABS: { id: TabType; icon: string; label: string; shortLabel: string }[] = [
   { id: 'rates', icon: '💶', label: 'Curs', shortLabel: 'Curs' },
@@ -48,21 +49,27 @@ function getInitialTab(): TabType {
   return 'rates';
 }
 
+function getInitialBottomCollapsed(): boolean {
+  return readStoredValue(BOTTOM_NAV_COLLAPSED_KEY) === 'true';
+}
+
 function MainApp() {
   const [activeTab, setActiveTabState] = useState<TabType>(getInitialTab);
   const [isKioskMode, setIsKioskMode] = useState<boolean>(false);
   const [navModalOpen, setNavModalOpen] = useState<boolean>(false);
+  const [isBottomNavCollapsed, setIsBottomNavCollapsed] = useState<boolean>(getInitialBottomCollapsed);
   const { isBlack, colors, toggleTheme } = useTheme();
   const { user, loading: authLoading, logout, loginWithCredentials } = useAuth();
   const {
     isPhone,
     isLandscape,
     isAllview,
+    isMobilePortrait,
+    isCompactHeight,
     profileIcon,
     profileShortLabel,
     profileLabel,
     cycleDeviceProfile,
-    width,
   } = useDevice();
 
   // Ascultare evenimente browser fullscreen si tasta Escape pe Web
@@ -102,12 +109,15 @@ function MainApp() {
     }
   };
 
-  // Load persisted tab on mount (for native mobile via AsyncStorage)
+  // Load persisted tab and bottom-pill preference on mount (for native mobile via AsyncStorage)
   useEffect(() => {
     let isMounted = true;
     (async () => {
       try {
-        const storedTab = await AsyncStorage.getItem(TAB_STORAGE_KEY);
+        const [storedTab, storedCollapsed] = await Promise.all([
+          AsyncStorage.getItem(TAB_STORAGE_KEY),
+          AsyncStorage.getItem(BOTTOM_NAV_COLLAPSED_KEY),
+        ]);
         if (
           isMounted &&
           (storedTab === 'rates' ||
@@ -119,8 +129,11 @@ function MainApp() {
         ) {
           setActiveTabState(storedTab);
         }
+        if (isMounted && storedCollapsed !== null) {
+          setIsBottomNavCollapsed(storedCollapsed === 'true');
+        }
       } catch (err) {
-        console.warn('Failed to load active tab from storage:', err);
+        console.warn('Failed to load navigation preferences from storage:', err);
       }
     })();
     return () => {
@@ -135,8 +148,18 @@ function MainApp() {
     });
   };
 
-  // Pe telefon mobil în mod portrait sau ecran compact utilizăm bottom navigation bar
-  const isMobilePortrait = (isPhone && !isLandscape) || (width < 680 && !isAllview);
+  const handleToggleBottomCollapsed = (collapsed?: boolean) => {
+    const next = collapsed !== undefined ? collapsed : !isBottomNavCollapsed;
+    setIsBottomNavCollapsed(next);
+    AsyncStorage.setItem(BOTTOM_NAV_COLLAPSED_KEY, String(next)).catch((err) => {
+      console.warn('Failed to save bottom nav state to AsyncStorage:', err);
+    });
+  };
+
+  const activeTabMeta = TABS.find((t) => t.id === activeTab);
+  const activeTabIcon = activeTabMeta?.icon ?? (activeTab === 'settings' ? '⚙️' : '💶');
+  const activeTabLabel = activeTabMeta?.label ?? (activeTab === 'settings' ? 'Admin' : '');
+  const isCompactLandscapePhone = isPhone && isLandscape && !isMobilePortrait;
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
@@ -162,86 +185,63 @@ function MainApp() {
           {/* ── TOP HEADER / NAVBAR ── */}
           {!isKioskMode && (
             isMobilePortrait ? (
-              // Mobile Portrait Header (Compact)
+              // Mobile Portrait Header (Compact & Decluttered)
               <View style={[styles.mobileHeader, { backgroundColor: colors.nav, borderBottomColor: colors.navBorder }]}>
                 <View style={styles.mobileHeaderLeft}>
                   <Text style={[styles.mobileAppBrand, { color: colors.text }]}>SNOTI</Text>
                   <TouchableOpacity
+                    testID="mobile-section-badge"
                     style={[styles.mobileActiveBadge, { backgroundColor: colors.segmentActive }]}
                     onPress={() => setNavModalOpen(true)}
                     activeOpacity={0.7}
                     accessibilityRole="button"
                     accessibilityLabel="Deschide meniul de secțiuni"
                   >
-                    <Text style={[styles.mobileActiveBadgeText, { color: colors.text }]}>
-                      {TABS.find((t) => t.id === activeTab)?.icon} {TABS.find((t) => t.id === activeTab)?.label || (activeTab === 'settings' ? 'Admin' : '')} ▾
+                    <Text style={[styles.mobileActiveBadgeText, { color: colors.text }]} numberOfLines={1}>
+                      {activeTabIcon} {activeTabLabel} ▾
                     </Text>
                   </TouchableOpacity>
                 </View>
 
                 <View style={styles.mobileHeaderRight}>
-                  {/* Device profile badge */}
-                  <TouchableOpacity
-                    style={[
-                      styles.deviceBadge,
-                      { backgroundColor: colors.toggleBtnBg, borderColor: colors.toggleBtnBorder },
-                      isAllview && styles.deviceBadgeAllview,
-                    ]}
-                    onPress={cycleDeviceProfile}
-                    activeOpacity={0.7}
-                    accessibilityLabel={`Profil: ${profileLabel}. Apasă pentru a schimba.`}
-                  >
-                    <Text style={[styles.deviceBadgeText, { color: colors.text }]}>
-                      {profileIcon} {profileShortLabel}
-                    </Text>
-                  </TouchableOpacity>
-
                   {/* Theme Toggle Button */}
                   <TouchableOpacity
                     style={[
-                      styles.themeToggle,
+                      styles.mobileHeaderIconBtn,
                       { backgroundColor: colors.toggleBtnBg, borderColor: colors.toggleBtnBorder },
                     ]}
                     onPress={toggleTheme}
                     activeOpacity={0.7}
                     accessibilityLabel={isBlack ? 'Comută pe tema luminoasă' : 'Comută pe tema neagră'}
                   >
-                    <Text style={styles.themeToggleIcon}>{isBlack ? '☀️' : '🌙'}</Text>
+                    <Text style={styles.mobileHeaderIconText}>{isBlack ? '☀️' : '🌙'}</Text>
                   </TouchableOpacity>
 
-                  {/* Admin Settings Button */}
-                  {user.role === 'admin' && (
-                    <TouchableOpacity
-                      style={[
-                        styles.themeToggle,
-                        activeTab === 'settings' && { backgroundColor: colors.segmentActive },
-                        { borderColor: colors.toggleBtnBorder, backgroundColor: colors.toggleBtnBg },
-                      ]}
-                      onPress={() => handleTabPress('settings')}
-                      activeOpacity={0.7}
-                      accessibilityLabel="Admin Settings"
-                    >
-                      <Text style={styles.themeToggleIcon}>⚙️</Text>
-                    </TouchableOpacity>
-                  )}
-
-                  {/* Logout Button */}
+                  {/* Unified Menu Button (Sections, Profile, Admin, Logout) */}
                   <TouchableOpacity
+                    testID="mobile-menu-btn"
                     style={[
-                      styles.themeToggle,
+                      styles.mobileHeaderIconBtn,
                       { borderColor: colors.toggleBtnBorder, backgroundColor: colors.toggleBtnBg },
                     ]}
-                    onPress={logout}
+                    onPress={() => setNavModalOpen(true)}
                     activeOpacity={0.7}
-                    accessibilityLabel="Sign out"
+                    accessibilityRole="button"
+                    accessibilityLabel="Meniu aplicație și cont"
                   >
-                    <Text style={styles.themeToggleIcon}>🚪</Text>
+                    <Text style={[styles.mobileHeaderMenuIcon, { color: colors.text }]}>☰</Text>
                   </TouchableOpacity>
                 </View>
               </View>
             ) : (
               // Tablet / Allview / Desktop / Landscape Header
-              <View style={[styles.navBar, { backgroundColor: colors.nav, borderBottomColor: colors.navBorder }]}>
+              <View
+                style={[
+                  styles.navBar,
+                  isCompactLandscapePhone && styles.navBarCompact,
+                  { backgroundColor: colors.nav, borderBottomColor: colors.navBorder },
+                ]}
+              >
                 <View style={styles.navContentRow}>
                   <View style={[styles.segmentedControl, { backgroundColor: colors.segmentBackground }]}>
                     {TABS.map((tab) => {
@@ -365,36 +365,91 @@ function MainApp() {
             )}
           </View>
 
-          {/* ── MOBILE BOTTOM NAVIGATION BAR ── */}
-          {!isKioskMode && isMobilePortrait && (
-            <View style={[styles.bottomTabBar, { backgroundColor: colors.nav, borderTopColor: colors.navBorder }]}>
-              {TABS.map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <TouchableOpacity
-                    key={tab.id}
-                    style={[
-                      styles.bottomTabButton,
-                      isActive && [styles.bottomTabButtonActive, { backgroundColor: colors.segmentActive }],
-                    ]}
-                    onPress={() => handleTabPress(tab.id)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.bottomTabIcon}>{tab.icon}</Text>
-                    <Text
+          {/* ── MOBILE COMPACT FLOATING PILL NAVIGATION ── */}
+          {!isKioskMode && isMobilePortrait && !isBottomNavCollapsed && (
+            <View
+              testID="mobile-bottom-pill-dock"
+              style={[
+                styles.bottomPillDock,
+                isCompactHeight && styles.bottomPillDockCompact,
+              ]}
+            >
+              <View
+                style={[
+                  styles.bottomPill,
+                  {
+                    backgroundColor: colors.nav,
+                    borderColor: colors.navBorder,
+                  },
+                ]}
+              >
+                {TABS.map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <TouchableOpacity
+                      key={tab.id}
+                      testID={`bottom-tab-${tab.id}`}
                       style={[
-                        styles.bottomTabText,
-                        { color: isActive ? colors.text : colors.textMuted },
-                        isActive && styles.bottomTabTextActive,
+                        styles.bottomPillItem,
+                        isActive && [styles.bottomPillItemActive, { backgroundColor: colors.segmentActive }],
                       ]}
-                      numberOfLines={1}
+                      onPress={() => handleTabPress(tab.id)}
+                      activeOpacity={0.75}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: isActive }}
+                      accessibilityLabel={tab.label}
                     >
-                      {tab.shortLabel}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                      <Text style={[styles.bottomPillIcon, isActive && styles.bottomPillIconActive]}>
+                        {tab.icon}
+                      </Text>
+                      {isActive && (
+                        <Text
+                          style={[styles.bottomPillActiveText, { color: colors.text }]}
+                          numberOfLines={1}
+                        >
+                          {tab.shortLabel}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  );
+                })}
+
+                <View style={[styles.bottomPillDivider, { backgroundColor: colors.navBorder }]} />
+
+                <TouchableOpacity
+                  testID="mobile-bottom-pill-collapse"
+                  style={styles.bottomPillCollapseBtn}
+                  onPress={() => handleToggleBottomCollapsed(true)}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Restrânge meniul de jos"
+                >
+                  <Text style={[styles.bottomPillChevron, { color: colors.textMuted }]}>⌄</Text>
+                </TouchableOpacity>
+              </View>
             </View>
+          )}
+
+          {/* ── COLLAPSED BOTTOM PILL HANDLE (0px vertical layout cost) ── */}
+          {!isKioskMode && isMobilePortrait && isBottomNavCollapsed && (
+            <TouchableOpacity
+              testID="mobile-bottom-pill-expand"
+              style={[
+                styles.bottomPillCollapsedHandle,
+                {
+                  backgroundColor: colors.nav,
+                  borderColor: colors.navBorder,
+                },
+              ]}
+              onPress={() => handleToggleBottomCollapsed(false)}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Extinde meniul de jos"
+            >
+              <Text style={styles.bottomPillCollapsedIcon}>{activeTabIcon}</Text>
+              <Text style={[styles.bottomPillCollapsedChevron, { color: colors.textMuted }]}>⌃</Text>
+            </TouchableOpacity>
           )}
 
           {/* ── FLOATING EXIT KIOSK BUTTON (Always visible in Kiosk Mode) ── */}
@@ -510,6 +565,56 @@ function MainApp() {
                       {activeTab === 'settings' && <Text style={styles.navModalCheck}>✓</Text>}
                     </TouchableOpacity>
                   )}
+
+                  {/* Secondary Device, Layout & Account Controls */}
+                  <View style={[styles.navModalDivider, { backgroundColor: colors.cardBorder }]} />
+
+                  <TouchableOpacity
+                    testID="mobile-menu-device-profile"
+                    style={[styles.navModalUtilityRow, { borderColor: colors.cardBorder }]}
+                    onPress={cycleDeviceProfile}
+                    activeOpacity={0.7}
+                    accessibilityLabel={`Profil: ${profileLabel}. Apasă pentru a schimba.`}
+                  >
+                    <Text style={styles.navModalUtilityIcon}>{profileIcon}</Text>
+                    <Text style={[styles.navModalUtilityLabel, { color: colors.text }]}>
+                      Profil: {profileLabel}
+                    </Text>
+                    <Text style={[styles.navModalUtilityAction, { color: '#3B82F6' }]}>Schimbă</Text>
+                  </TouchableOpacity>
+
+                  {isMobilePortrait && (
+                    <TouchableOpacity
+                      testID="mobile-menu-toggle-bottom-pill"
+                      style={[styles.navModalUtilityRow, { borderColor: colors.cardBorder }]}
+                      onPress={() => handleToggleBottomCollapsed(!isBottomNavCollapsed)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={styles.navModalUtilityIcon}>{isBottomNavCollapsed ? '⌃' : '⌄'}</Text>
+                      <Text style={[styles.navModalUtilityLabel, { color: colors.text }]}>
+                        {isBottomNavCollapsed ? 'Afișează bara rapidă jos' : 'Ascunde bara rapidă jos'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  <View style={styles.navModalAccountRow}>
+                    <Text style={[styles.navModalUserEmail, { color: colors.textMuted }]} numberOfLines={1}>
+                      {user.email}
+                    </Text>
+                    <TouchableOpacity
+                      testID="mobile-menu-logout"
+                      style={styles.navModalLogoutBtn}
+                      onPress={() => {
+                        setNavModalOpen(false);
+                        logout();
+                      }}
+                      activeOpacity={0.75}
+                      accessibilityRole="button"
+                      accessibilityLabel="Sign out"
+                    >
+                      <Text style={styles.navModalLogoutText}>🚪 Deconectare</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </TouchableOpacity>
             </TouchableOpacity>
@@ -548,6 +653,10 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomWidth: 1,
   },
+  navBarCompact: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
   navContentRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -581,29 +690,32 @@ const styles = StyleSheet.create({
   segmentTextActive: {
     fontWeight: '700',
   },
-  // Mobile Portrait Top Header
+  // Mobile Portrait Top Header (Compact & Decluttered)
   mobileHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderBottomWidth: 1,
   },
   mobileHeaderLeft: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    minWidth: 0,
   },
   mobileAppBrand: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '900',
-    letterSpacing: 0.8,
+    letterSpacing: 0.7,
   },
   mobileActiveBadge: {
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
+    paddingVertical: 3,
+    borderRadius: 7,
+    flexShrink: 1,
   },
   mobileActiveBadgeText: {
     fontSize: 11,
@@ -613,6 +725,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    marginLeft: 8,
+  },
+  mobileHeaderIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mobileHeaderIconText: {
+    fontSize: 14,
+  },
+  mobileHeaderMenuIcon: {
+    fontSize: 15,
+    fontWeight: '700',
   },
   deviceBadge: {
     paddingHorizontal: 8,
@@ -648,42 +776,100 @@ const styles = StyleSheet.create({
     flex: 1,
     overflow: 'hidden',
   },
-  // Mobile Portrait Bottom Navigation Bar
-  bottomTabBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 6,
-    paddingTop: 4,
-    paddingBottom: 6,
-    borderTopWidth: 1,
-    zIndex: 999,
-    elevation: 8,
-  },
-  bottomTabButton: {
-    flex: 1,
+  // Mobile Portrait Compact Floating Pill Navigation
+  bottomPillDock: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginHorizontal: 2,
+    paddingTop: 3,
+    paddingBottom: 5,
+    paddingHorizontal: 10,
+    zIndex: 999,
   },
-  bottomTabButtonActive: {
+  bottomPillDockCompact: {
+    paddingTop: 2,
+    paddingBottom: 3,
+  },
+  bottomPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 4,
+    paddingVertical: 3,
+    gap: 2,
     shadowColor: '#000',
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 6,
+  },
+  bottomPillItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 15,
+  },
+  bottomPillItemActive: {
+    paddingHorizontal: 10,
+    gap: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
     shadowRadius: 2,
     elevation: 1,
   },
-  bottomTabIcon: {
-    fontSize: 16,
-    marginBottom: 1,
+  bottomPillIcon: {
+    fontSize: 14,
   },
-  bottomTabText: {
-    fontSize: 10,
-    fontWeight: '600',
+  bottomPillIconActive: {
+    fontSize: 13,
   },
-  bottomTabTextActive: {
+  bottomPillActiveText: {
+    fontSize: 11,
     fontWeight: '800',
+  },
+  bottomPillDivider: {
+    width: 1,
+    height: 16,
+    marginHorizontal: 2,
+  },
+  bottomPillCollapseBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomPillChevron: {
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 15,
+  },
+  bottomPillCollapsedHandle: {
+    position: 'absolute',
+    bottom: 8,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 15,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 8,
+    zIndex: 999,
+  },
+  bottomPillCollapsedIcon: {
+    fontSize: 13,
+  },
+  bottomPillCollapsedChevron: {
+    fontSize: 12,
+    fontWeight: '800',
+    lineHeight: 14,
   },
   // Floating Exit Kiosk Button
   floatingExitKiosk: {
@@ -774,5 +960,55 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#3B82F6',
+  },
+  navModalDivider: {
+    height: 1,
+    marginVertical: 4,
+  },
+  navModalUtilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 10,
+  },
+  navModalUtilityIcon: {
+    fontSize: 16,
+  },
+  navModalUtilityLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  navModalUtilityAction: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  navModalAccountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 4,
+  },
+  navModalUserEmail: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  navModalLogoutBtn: {
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  navModalLogoutText: {
+    color: '#EF4444',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

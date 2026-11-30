@@ -18,6 +18,9 @@ export interface DeviceContextType {
   isLandscape: boolean;
   isAllview: boolean;
   isMobile: boolean;
+  isMobilePortrait: boolean;
+  isNarrowPhone: boolean;
+  isCompactHeight: boolean;
   isPhone: boolean;
   isTablet: boolean;
   isDesktop: boolean;
@@ -68,6 +71,9 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
   const isTablet = activeProfile === 'tablet' || activeProfile === 'allview';
   const isDesktop = activeProfile === 'desktop';
   const isMobile = isPhone || (width < 680 && !isAllview);
+  const isMobilePortrait = (isPhone && !isLandscape) || (width < 680 && !isAllview);
+  const isNarrowPhone = width < 390;
+  const isCompactHeight = height < 700;
 
   const { profileLabel, profileShortLabel, profileIcon } = useMemo(() => {
     switch (activeProfile) {
@@ -114,6 +120,9 @@ export function DeviceProvider({ children }: { children: React.ReactNode }) {
     isLandscape,
     isAllview,
     isMobile,
+    isMobilePortrait,
+    isNarrowPhone,
+    isCompactHeight,
     isPhone,
     isTablet,
     isDesktop,
