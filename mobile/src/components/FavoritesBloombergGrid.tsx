@@ -36,6 +36,7 @@ import {
 import { get52WeekSummary, getPeriodRangeSummary } from '../services/bloomberg52Week';
 import { getRsi14Summary } from '../services/bloombergRsi';
 import { useTheme } from '../theme/ThemeContext';
+import { useDevice } from '../context/DeviceContext';
 import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
 import CompositeScoreButton from './CompositeScoreButton';
 import CompositeScoreModal from './CompositeScoreModal';
@@ -186,6 +187,7 @@ export default function FavoritesBloombergGrid({
   onPeriodContextChange,
 }: FavoritesBloombergGridProps) {
   const { colors, isBlack } = useTheme();
+  const { isDesktop } = useDevice();
   const internalScoreDialog = useCompositeScoreDialog();
   const handleOpenCompositeScore = onCalculateScore || internalScoreDialog.openCompositeScore;
   const activeScoringSymbol = onCalculateScore
@@ -1161,29 +1163,29 @@ export default function FavoritesBloombergGrid({
           })()}
 
           {/* Search toggle & Add Symbol shortcuts */}
-          {!isKiosk && (
-            <TouchableOpacity
-              style={[
-                styles.headerActionBtn,
-                (isSearchOpen || searchQuery.trim().length > 0)
-                  ? { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: '#3B82F6' }
-                  : {
-                    backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
-                    borderColor: colors.cardBorder,
-                  },
-              ]}
-              onPress={() => {
-                if (isSearchOpen && searchQuery) {
-                  setSearchQuery('');
-                }
-                setIsSearchOpen((prev) => !prev);
-              }}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Caută simboluri în watchlist-uri"
-            >
-              <Text style={[styles.headerActionBtnText, { color: colors.text }]}>🔍</Text>
-            </TouchableOpacity>
+            {!isKiosk && !isDesktop && (
+          <TouchableOpacity
+            style={[
+              styles.headerActionBtn,
+              (isSearchOpen || searchQuery.trim().length > 0)
+                ? { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: '#3B82F6' }
+                : {
+                  backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                  borderColor: colors.cardBorder,
+                },
+            ]}
+            onPress={() => {
+              if (isSearchOpen && searchQuery) {
+                setSearchQuery('');
+              }
+              setIsSearchOpen((prev) => !prev);
+            }}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Caută simboluri în watchlist-uri"
+          >
+            <Text style={[styles.headerActionBtnText, { color: colors.text }]}>🔍</Text>
+          </TouchableOpacity>
           )}
 
           {!isKiosk && onOpenAddModal && (
@@ -1255,8 +1257,8 @@ export default function FavoritesBloombergGrid({
         </View>
       </View>
 
-      {/* Search bar across watchlists (collapsible in Bloomberg header) */}
-      {!isKiosk && (isSearchOpen || searchQuery.trim().length > 0) && (
+        {/* Search bar across watchlists (always visible on desktop, collapsible on mobile/tablet) */ }
+      {!isKiosk && (isDesktop || isSearchOpen || searchQuery.trim().length > 0) && (
         <View style={styles.searchSection}>
           <View
             style={[
@@ -1268,12 +1270,13 @@ export default function FavoritesBloombergGrid({
             ]}
           >
             <TextInput
+              testID="bloomberg-search-input"
               style={[styles.searchInput, { color: colors.text }]}
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="Caută simbol existent în watchlist-uri..."
+              placeholder="🔍 Caută simbol existent în watchlist-uri..."
               placeholderTextColor={colors.textMuted}
-              autoFocus
+              autoFocus={!isDesktop}
               autoCapitalize="characters"
             />
             {searchQuery.length > 0 && (
