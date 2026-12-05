@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   StyleSheet,
@@ -6,6 +6,18 @@ import {
   TextInput,
 } from 'react-native';
 import { ScrollView, TouchableOpacity, View } from '../compat/layout';
+import AsyncStorage, { readStoredValue } from '../services/storage';
+import {
+  ALL_LISTS_ID,
+  BloombergSortMode,
+  BloombergSortPeriodContext,
+  getBloombergSortDisplay,
+  getEffectivePinnedSymbols,
+  isValidBloombergSortMode,
+  NEXT_BLOOMBERG_SORT_MODE,
+  sortBloombergFavorites,
+  toggleEffectivePin,
+} from '../services/bloombergSort';
 import FavoriteCard from '../components/FavoriteCard';
 import FavoriteListPicker from '../components/FavoriteListPicker';
 import FavoritesBloombergGrid from '../components/FavoritesBloombergGrid';
@@ -30,6 +42,29 @@ interface WatchlistScreenProps {
 type ViewMode = 'detail' | 'grid' | 'compare';
 type MobileSubMode = 'chart' | 'cards';
 
+const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
+const SORT_MODE_STORAGE_KEY = '@watchlist_bloomberg_sort_mode';
+
+function readInitialSortMode(): BloombergSortMode {
+  const raw = readStoredValue(SORT_MODE_STORAGE_KEY);
+  return isValidBloombergSortMode(raw) ? raw : 'neutral';
+}
+
+function readInitialPinnedMap(): Record<string, string[]> {
+  try {
+    const raw = readStoredValue(PINNED_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, string[]>;
+      }
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return {};
+}
+
 export default function WatchlistScreen({
   isActive = true,
   isKioskMode: externalKioskMode,
@@ -44,7 +79,36 @@ export default function WatchlistScreen({
   const [mobileSubMode, setMobileSubMode] = useState<MobileSubMode>('chart');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [internalKioskMode, setInternalKioskMode] = useState<boolean>(false);
+  const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
+  const [pinnedByList, setPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
+  const [bloombergPeriodContext, setBloombergPeriodContext] = useState<BloombergSortPeriodContext | null>(null);
+  const hasUserSelectedSortRef = useRef(false);
+  const hasUserToggledPinRef = useRef(false);
   const scoreDialog = useCompositeScoreDialog();
+
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(SORT_MODE_STORAGE_KEY)
+      .then((raw) => {
+        if (!mounted || hasUserSelectedSortRef.current || !raw) return;
+        if (isValidBloombergSortMode(raw)) {
+          setSortMode(raw);
+        }
+      })
+      .catch(() => {});
+    AsyncStorage.getItem(PINNED_STORAGE_KEY)
+      .then((raw) => {
+        if (!mounted || hasUserToggledPinRef.current || !raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          setPinnedByList(parsed as Record<string, string[]>);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const isKiosk = externalKioskMode !== undefined ? externalKioskMode : internalKioskMode;
 
@@ -68,6 +132,8 @@ export default function WatchlistScreen({
     activeList,
     activeListId,
     defaultListId,
+    isAllListsActive,
+    allSymbolsUnion,
     createList,
     updateListMeta,
     deleteListById,
@@ -81,7 +147,7 @@ export default function WatchlistScreen({
   } = useFavoriteLists();
 
   // ─── Watchlist Polling (using external favorites from GitHub lists) ───
-  const activeSymbols = activeList?.symbols || [];
+  const activeSymbols = isAllListsActive ? allSymbolsUnion : (activeList?.symbols || []);
   const {
     pollingInterval,
     setPollingInterval,
@@ -108,20 +174,99 @@ export default function WatchlistScreen({
   };
 
   const trimmedSidebarSearch = sidebarSearch.trim().toUpperCase();
+  const effectiveListKey = isAllListsActive ? ALL_LISTS_ID : (activeList?.id || activeListId || 'default');
+
+  const cycleSortMode = useCallback(() => {
+    hasUserSelectedSortRef.current = true;
+    setSortMode((prev) => {
+      const next = NEXT_BLOOMBERG_SORT_MODE[prev];
+      AsyncStorage.setItem(SORT_MODE_STORAGE_KEY, next).catch((err) => {
+        console.warn('Failed to save sort mode to AsyncStorage:', err);
+      });
+      return next;
+    });
+  }, []);
+
+  const handleTogglePin = useCallback(
+    (symbol: string) => {
+      hasUserToggledPinRef.current = true;
+      setPinnedByList((prev) => {
+        const next = toggleEffectivePin(prev, effectiveListKey, symbol, allLists);
+        AsyncStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next)).catch((err) => {
+          console.warn('Failed to save pinned symbols to AsyncStorage:', err);
+        });
+        return next;
+      });
+    },
+    [effectiveListKey, allLists]
+  );
+
+  const handlePrunePinnedSymbol = useCallback(
+    (symbol: string) => {
+      setPinnedByList((prev) => {
+        let changed = false;
+        const next: Record<string, string[]> = { ...prev };
+        const keysToUpdate = isAllListsActive ? Object.keys(next) : [effectiveListKey];
+        for (const key of keysToUpdate) {
+          if (next[key]?.includes(symbol)) {
+            next[key] = next[key].filter((s) => s !== symbol);
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
+        AsyncStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next)).catch((err) => {
+          console.warn('Failed to save pinned symbols to AsyncStorage:', err);
+        });
+        return next;
+      });
+    },
+    [effectiveListKey, isAllListsActive]
+  );
+
+  const pinnedSymbols = useMemo(
+    () => getEffectivePinnedSymbols(effectiveListKey, pinnedByList, allLists),
+    [effectiveListKey, pinnedByList, allLists]
+  );
+
+  const sortedFavorites = useMemo(() => {
+    const hasCandles =
+      bloombergPeriodContext?.candlesBySymbol &&
+      Object.keys(bloombergPeriodContext.candlesBySymbol).length > 0;
+    const periodContext = hasCandles
+      ? bloombergPeriodContext ?? undefined
+      : bloombergPeriodContext?.periodLabel === '1D' || bloombergPeriodContext?.periodLabel === '1Y'
+        ? { periodLabel: bloombergPeriodContext.periodLabel }
+        : undefined;
+
+    return sortBloombergFavorites(favorites, pinnedSymbols, quotes, sortMode, periodContext);
+  }, [favorites, pinnedSymbols, quotes, sortMode, bloombergPeriodContext]);
+
+  const sortDisplay = useMemo(
+    () => getBloombergSortDisplay(sortMode, bloombergPeriodContext?.periodLabel),
+    [sortMode, bloombergPeriodContext?.periodLabel]
+  );
+
+  const setupTargetListId = isAllListsActive
+    ? (defaultListId || allLists[0]?.id || '')
+    : activeListId;
+  const setupTargetFavorites = useMemo(() => {
+    if (!isAllListsActive) return favorites;
+    return allLists.find((l) => l.id === setupTargetListId)?.symbols || [];
+  }, [isAllListsActive, favorites, allLists, setupTargetListId]);
 
   const filteredFavorites = useMemo(() => {
-    if (!trimmedSidebarSearch) return favorites;
-    return favorites.filter((sym) => {
+    if (!trimmedSidebarSearch) return sortedFavorites;
+    return sortedFavorites.filter((sym) => {
       const name = quotes[sym]?.name || '';
       return (
         sym.toUpperCase().includes(trimmedSidebarSearch) ||
         name.toUpperCase().includes(trimmedSidebarSearch)
       );
     });
-  }, [favorites, quotes, trimmedSidebarSearch]);
+  }, [sortedFavorites, quotes, trimmedSidebarSearch]);
 
   const otherWatchlistMatches = useMemo(() => {
-    if (!trimmedSidebarSearch) return [];
+    if (!trimmedSidebarSearch || isAllListsActive) return [];
     const matches: { listId: string; listName: string; listIcon: string; listColor?: string; symbol: string }[] = [];
     allLists.forEach((list) => {
       if (list.id === activeListId) return;
@@ -138,7 +283,7 @@ export default function WatchlistScreen({
       });
     });
     return matches.slice(0, 10);
-  }, [allLists, activeListId, trimmedSidebarSearch]);
+  }, [allLists, activeListId, isAllListsActive, trimmedSidebarSearch]);
 
   const handleSelectFavoriteCard = (sym: string) => {
     setSelectedSymbol(sym);
@@ -295,13 +440,13 @@ export default function WatchlistScreen({
             </View>
 
             {/* Horizontal Ticker Chips when in chart submode */}
-            {mobileSubMode === 'chart' && favorites.length > 0 && (
+            {mobileSubMode === 'chart' && sortedFavorites.length > 0 && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.mobileTickerScroll}
               >
-                {favorites.map((sym) => {
+                {sortedFavorites.map((sym) => {
                   const q = quotes[sym];
                   const isSelected = sym === selectedSymbol;
                   const price = q?.price;
@@ -386,7 +531,7 @@ export default function WatchlistScreen({
             <FavoritesBloombergGrid
               favorites={favorites}
               quotes={quotes}
-              listId={activeList?.id || activeListId}
+              listId={effectiveListKey}
               onRefreshSymbol={refreshSymbol}
               onRemoveSymbol={(sym) => removeSymbols([sym])}
               onOpenAddModal={(q) => openSetupModal(q || '')}
@@ -412,6 +557,12 @@ export default function WatchlistScreen({
               onManualRefresh={manualRefresh}
               onCalculateScore={scoreDialog.openCompositeScore}
               calculatingScoreSymbol={scoreDialog.loadingSymbol}
+              sortMode={sortMode}
+              onCycleSortMode={cycleSortMode}
+              pinnedByList={pinnedByList}
+              onTogglePin={handleTogglePin}
+              onPrunePinnedSymbol={handlePrunePinnedSymbol}
+              onPeriodContextChange={setBloombergPeriodContext}
             />
           ) : mobileSubMode === 'cards' ? (
             // Full width vertical card list on mobile
@@ -420,29 +571,57 @@ export default function WatchlistScreen({
               contentContainerStyle={styles.mobileCardsContent}
               showsVerticalScrollIndicator={true}
             >
-              <View
-                style={[
-                  styles.sidebarSearchBox,
-                  {
-                    backgroundColor: isBlack ? '#0F172A' : '#F1F5F9',
-                    borderColor: colors.cardBorder,
-                    marginBottom: 8,
-                  },
-                ]}
-              >
-                <TextInput
-                  style={[styles.sidebarSearchInput, { color: colors.text }]}
-                  value={sidebarSearch}
-                  onChangeText={setSidebarSearch}
-                  placeholder="🔍 Caută în watchlist-uri..."
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="characters"
-                />
-                {sidebarSearch.length > 0 && (
-                  <TouchableOpacity onPress={() => setSidebarSearch('')} style={styles.sidebarSearchClear}>
-                    <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '700' }}>✕</Text>
-                  </TouchableOpacity>
-                )}
+              <View style={[styles.sidebarFilterRow, { marginBottom: 8 }]}>
+                <View
+                  style={[
+                    styles.sidebarSearchBox,
+                    {
+                      flex: 1,
+                      marginBottom: 0,
+                      backgroundColor: isBlack ? '#0F172A' : '#F1F5F9',
+                      borderColor: colors.cardBorder,
+                    },
+                  ]}
+                >
+                  <TextInput
+                    style={[styles.sidebarSearchInput, { color: colors.text }]}
+                    value={sidebarSearch}
+                    onChangeText={setSidebarSearch}
+                    placeholder="🔍 Caută în watchlist-uri..."
+                    placeholderTextColor={colors.textMuted}
+                    autoCapitalize="characters"
+                  />
+                  {sidebarSearch.length > 0 && (
+                    <TouchableOpacity onPress={() => setSidebarSearch('')} style={styles.sidebarSearchClear}>
+                      <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '700' }}>✕</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                <TouchableOpacity
+                  testID="watchlist-mobile-sort-btn"
+                  style={[
+                    styles.sidebarSortBtn,
+                    {
+                      backgroundColor: sortDisplay.tintBg ?? (isBlack ? '#0F172A' : '#F1F5F9'),
+                      borderColor: sortDisplay.accentColor ?? colors.cardBorder,
+                    },
+                  ]}
+                  onPress={cycleSortMode}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={sortDisplay.sidebarAccessibilityLabel}
+                >
+                  <Text
+                    style={[
+                      styles.sidebarSortBtnText,
+                      { color: sortDisplay.accentColor ?? colors.text },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {sortDisplay.label}
+                  </Text>
+                </TouchableOpacity>
               </View>
 
               {listsLoading ? (
@@ -518,7 +697,7 @@ export default function WatchlistScreen({
               quote={quotes[selectedSymbol]}
               isKiosk={isKiosk}
               onToggleKiosk={handleToggleKiosk}
-              favorites={favorites}
+              favorites={sortedFavorites}
               onSelectSymbol={setSelectedSymbol}
               countdown={countdown}
               isRefreshing={isRefreshing}
@@ -548,13 +727,13 @@ export default function WatchlistScreen({
         {/* Setup Modal */}
         <FavoritesSetupModal
           visible={setupModalVisible}
-          currentFavorites={favorites}
+          currentFavorites={setupTargetFavorites}
           quotes={quotes}
           initialSearchQuery={setupInitialQuery}
           onSaveFavorites={handleSaveFavorites}
           onClose={() => setSetupModalVisible(false)}
           allLists={allLists}
-          activeListId={activeListId}
+          activeListId={setupTargetListId}
           onSwitchList={switchList}
         />
 
@@ -646,29 +825,58 @@ export default function WatchlistScreen({
               </View>
             </View>
 
-            {/* Search existing symbols across GitHub watchlists */}
-            <View
-              style={[
-                styles.sidebarSearchBox,
-                {
-                  backgroundColor: isBlack ? '#0F172A' : '#F1F5F9',
-                  borderColor: colors.cardBorder,
-                },
-              ]}
-            >
-              <TextInput
-                style={[styles.sidebarSearchInput, { color: colors.text }]}
-                value={sidebarSearch}
-                onChangeText={setSidebarSearch}
-                placeholder="🔍 Caută în watchlist-uri..."
-                placeholderTextColor={colors.textMuted}
-                autoCapitalize="characters"
-              />
-              {sidebarSearch.length > 0 && (
-                <TouchableOpacity onPress={() => setSidebarSearch('')} style={styles.sidebarSearchClear}>
-                  <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '700' }}>✕</Text>
-                </TouchableOpacity>
-              )}
+            {/* Search & sort controls */}
+            <View style={styles.sidebarFilterRow}>
+              <View
+                style={[
+                  styles.sidebarSearchBox,
+                  {
+                    flex: 1,
+                    marginBottom: 0,
+                    backgroundColor: isBlack ? '#0F172A' : '#F1F5F9',
+                    borderColor: colors.cardBorder,
+                  },
+                ]}
+              >
+                <TextInput
+                  style={[styles.sidebarSearchInput, { color: colors.text }]}
+                  value={sidebarSearch}
+                  onChangeText={setSidebarSearch}
+                  placeholder="🔍 Caută..."
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="characters"
+                />
+                {sidebarSearch.length > 0 && (
+                  <TouchableOpacity onPress={() => setSidebarSearch('')} style={styles.sidebarSearchClear}>
+                    <Text style={{ fontSize: 11, color: colors.textMuted, fontWeight: '700' }}>✕</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <TouchableOpacity
+                testID="watchlist-sidebar-sort-btn"
+                style={[
+                  styles.sidebarSortBtn,
+                  {
+                    backgroundColor: sortDisplay.tintBg ?? (isBlack ? '#0F172A' : '#F1F5F9'),
+                    borderColor: sortDisplay.accentColor ?? colors.cardBorder,
+                  },
+                ]}
+                onPress={cycleSortMode}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={sortDisplay.sidebarAccessibilityLabel}
+              >
+                <Text
+                  style={[
+                    styles.sidebarSortBtnText,
+                    { color: sortDisplay.accentColor ?? colors.text },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {sortDisplay.shortLabel}
+                </Text>
+              </TouchableOpacity>
             </View>
 
             {/* Loading state for lists */}
@@ -848,7 +1056,7 @@ export default function WatchlistScreen({
             <FavoritesBloombergGrid
               favorites={favorites}
               quotes={quotes}
-              listId={activeList?.id || activeListId}
+              listId={effectiveListKey}
               onRefreshSymbol={refreshSymbol}
               onRemoveSymbol={(sym) => removeSymbols([sym])}
               onOpenAddModal={(q) => openSetupModal(q || '')}
@@ -870,6 +1078,12 @@ export default function WatchlistScreen({
               onManualRefresh={manualRefresh}
               onCalculateScore={scoreDialog.openCompositeScore}
               calculatingScoreSymbol={scoreDialog.loadingSymbol}
+              sortMode={sortMode}
+              onCycleSortMode={cycleSortMode}
+              pinnedByList={pinnedByList}
+              onTogglePin={handleTogglePin}
+              onPrunePinnedSymbol={handlePrunePinnedSymbol}
+              onPeriodContextChange={setBloombergPeriodContext}
             />
           ) : selectedSymbol ? (
             <WatchlistChart
@@ -877,7 +1091,7 @@ export default function WatchlistScreen({
               quote={quotes[selectedSymbol]}
               isKiosk={isKiosk}
               onToggleKiosk={handleToggleKiosk}
-              favorites={favorites}
+              favorites={sortedFavorites}
               onSelectSymbol={setSelectedSymbol}
               countdown={countdown}
               isRefreshing={isRefreshing}
@@ -896,13 +1110,13 @@ export default function WatchlistScreen({
       {/* Favorites Setup Modal */}
       <FavoritesSetupModal
         visible={setupModalVisible}
-        currentFavorites={favorites}
+        currentFavorites={setupTargetFavorites}
         quotes={quotes}
         initialSearchQuery={setupInitialQuery}
         onSaveFavorites={handleSaveFavorites}
         onClose={() => setSetupModalVisible(false)}
         allLists={allLists}
-        activeListId={activeListId}
+        activeListId={setupTargetListId}
         onSwitchList={switchList}
       />
 
@@ -978,6 +1192,24 @@ const styles = StyleSheet.create({
   },
   cardsContainer: {
     paddingBottom: 4,
+  },
+  sidebarFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 4,
+  },
+  sidebarSortBtn: {
+    height: 30,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sidebarSortBtnText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   sidebarSearchBox: {
     flexDirection: 'row',

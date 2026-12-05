@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '../services/storage';
 import {
   fetchFavoriteLists,
@@ -10,6 +10,7 @@ import {
   setDefaultFavoriteList,
 } from '../api/client';
 import { FavoriteList, FavoriteListsFile } from '../api/types';
+import { ALL_LISTS_ID, getCombinedListSymbols } from '../services/bloombergSort';
 
 const ACTIVE_LIST_KEY = '@watchlist_active_list_id';
 const CACHED_LISTS_KEY = '@watchlist_cached_lists';
@@ -21,6 +22,8 @@ export interface UseFavoriteListsReturn {
   activeList: FavoriteList | null;
   activeListId: string;
   defaultListId: string;
+  isAllListsActive: boolean;
+  allSymbolsUnion: string[];
 
   // List CRUD
   createList: (name: string, symbols?: string[], icon?: string, color?: string) => Promise<void>;
@@ -53,7 +56,11 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
   const initializedRef = useRef(false);
 
   // ─── Active list derived from state ───
-  const activeList = allLists.find((l) => l.id === activeListId) || allLists[0] || null;
+  const isAllListsActive = activeListId === ALL_LISTS_ID;
+  const activeList = isAllListsActive
+    ? null
+    : allLists.find((l) => l.id === activeListId) || allLists[0] || null;
+  const allSymbolsUnion = useMemo(() => getCombinedListSymbols(allLists), [allLists]);
 
   // ─── Cache lists locally for offline fallback ───
   const cacheLocally = useCallback(async (data: FavoriteListsFile) => {
@@ -161,9 +168,11 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
       if (isMounted && data) {
         // 4. Restore active list or fall back to default
         const resolvedId =
-          (savedActiveId && data.lists.some((l) => l.id === savedActiveId))
-            ? savedActiveId
-            : data.defaultListId || (data.lists[0]?.id ?? '');
+          savedActiveId === ALL_LISTS_ID && data.lists.length > 0
+            ? ALL_LISTS_ID
+            : (savedActiveId && data.lists.some((l) => l.id === savedActiveId))
+              ? savedActiveId
+              : data.defaultListId || (data.lists[0]?.id ?? '');
         setActiveListId(resolvedId);
       }
 
@@ -271,10 +280,12 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
     []
   );
 
-  // ─── Add symbols to active list ───
+  // ─── Add symbols to active list (or default list when All is active) ───
   const addSymbols = useCallback(
     async (symbols: string[]) => {
-      if (!activeList) return;
+      const targetList =
+        activeList || allLists.find((l) => l.id === defaultListId) || allLists[0] || null;
+      if (!targetList) return;
       const cleaned = Array.from(
         new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))
       );
@@ -282,7 +293,7 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
       setIsSaving(true);
       setError(null);
       try {
-        const updated = await addSymbolsToFavoriteList(activeList.id, cleaned);
+        const updated = await addSymbolsToFavoriteList(targetList.id, cleaned);
         applyUpdatedList(updated);
       } catch (err: any) {
         setError(err?.message || 'Eroare la adaugarea simbolurilor.');
@@ -291,22 +302,36 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
         setIsSaving(false);
       }
     },
-    [activeList, applyUpdatedList]
+    [activeList, allLists, defaultListId, applyUpdatedList]
   );
 
-  // ─── Remove symbols from active list ───
+  // ─── Remove symbols from active list (or all lists when All is active) ───
   const removeSymbols = useCallback(
     async (symbols: string[]) => {
-      if (!activeList) return;
       const cleaned = Array.from(
         new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))
       );
       if (cleaned.length === 0) return;
+
+      const targets = isAllListsActive
+        ? allLists.filter((list) =>
+            cleaned.some((sym) => (list.symbols || []).includes(sym))
+          )
+        : activeList
+          ? [activeList]
+          : [];
+      if (targets.length === 0) return;
+
       setIsSaving(true);
       setError(null);
       try {
-        const updated = await removeSymbolsFromFavoriteList(activeList.id, cleaned);
-        applyUpdatedList(updated);
+        for (const list of targets) {
+          const matching = cleaned.filter((sym) => (list.symbols || []).includes(sym));
+          if (matching.length > 0) {
+            const updated = await removeSymbolsFromFavoriteList(list.id, matching);
+            applyUpdatedList(updated);
+          }
+        }
       } catch (err: any) {
         setError(err?.message || 'Eroare la stergerea simbolurilor.');
         throw err;
@@ -314,20 +339,22 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
         setIsSaving(false);
       }
     },
-    [activeList, applyUpdatedList]
+    [activeList, allLists, isAllListsActive, applyUpdatedList]
   );
 
   // ─── Replace entire symbols list ───
   const setSymbols = useCallback(
     async (symbols: string[]) => {
-      if (!activeList) return;
+      const targetList =
+        activeList || allLists.find((l) => l.id === defaultListId) || allLists[0] || null;
+      if (!targetList) return;
       const cleaned = Array.from(
         new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))
       );
       setIsSaving(true);
       setError(null);
       try {
-        const updated = await updateFavoriteList(activeList.id, { symbols: cleaned });
+        const updated = await updateFavoriteList(targetList.id, { symbols: cleaned });
         applyUpdatedList(updated);
       } catch (err: any) {
         setError(err?.message || 'Eroare la actualizarea simbolurilor.');
@@ -336,14 +363,16 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
         setIsSaving(false);
       }
     },
-    [activeList, applyUpdatedList]
+    [activeList, allLists, defaultListId, applyUpdatedList]
   );
 
   return {
     allLists,
     activeList,
-    activeListId: activeList?.id || activeListId,
+    activeListId: isAllListsActive ? ALL_LISTS_ID : (activeList?.id || activeListId),
     defaultListId,
+    isAllListsActive,
+    allSymbolsUnion,
     createList,
     updateListMeta,
     deleteListById,

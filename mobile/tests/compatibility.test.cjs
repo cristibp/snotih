@@ -31,9 +31,13 @@ const {
   formatMeasureDuration,
 } = load('src/services/chartMeasure.ts');
 const {
+  ALL_LISTS_ID,
+  getCombinedListSymbols,
+  getEffectivePinnedSymbols,
   isValidBloombergSortMode,
   NEXT_BLOOMBERG_SORT_MODE,
   sortBloombergFavorites,
+  toggleEffectivePin,
 } = load('src/services/bloombergSort.ts');
 
 test('web compilation preserves Set and Map iteration', () => {
@@ -181,8 +185,8 @@ test('14-day RSI Bloomberg summary applies color tiers below 40/35/30', () => {
   }
 });
 
-test('Bloomberg sort mode validation and cycling cover neutral, gainers, losers, and near52Low', () => {
-  for (const mode of ['neutral', 'gainers', 'losers', 'near52Low']) {
+test('Bloomberg sort mode validation and cycling cover neutral, gainers, losers, near52Low, and rsi', () => {
+  for (const mode of ['neutral', 'gainers', 'losers', 'near52Low', 'rsi']) {
     assert.equal(isValidBloombergSortMode(mode), true);
   }
   for (const invalid of ['', 'invalid', 'NEUTRAL', null, undefined, 123]) {
@@ -191,13 +195,14 @@ test('Bloomberg sort mode validation and cycling cover neutral, gainers, losers,
   assert.equal(NEXT_BLOOMBERG_SORT_MODE.neutral, 'gainers');
   assert.equal(NEXT_BLOOMBERG_SORT_MODE.gainers, 'losers');
   assert.equal(NEXT_BLOOMBERG_SORT_MODE.losers, 'near52Low');
-  assert.equal(NEXT_BLOOMBERG_SORT_MODE.near52Low, 'neutral');
+  assert.equal(NEXT_BLOOMBERG_SORT_MODE.near52Low, 'rsi');
+  assert.equal(NEXT_BLOOMBERG_SORT_MODE.rsi, 'neutral');
 
   const quotes = {
-    AAPL: { price: 141.3, fiftyTwoWeekLow: 100, changePercent: 2.0 }, // +41.3% vs L
-    MSFT: { price: 105.0, fiftyTwoWeekLow: 100, changePercent: -1.0 }, // +5.0% vs L
-    NVDA: { price: 99.0, fiftyTwoWeekLow: 100, changePercent: 5.0 }, // -1.0% vs L
-    BROKEN: { price: 100, fiftyTwoWeekLow: 90, error: 'Failed' },
+    AAPL: { price: 141.3, fiftyTwoWeekLow: 100, changePercent: 2.0, rsi14: 52.4 }, // +41.3% vs L
+    MSFT: { price: 105.0, fiftyTwoWeekLow: 100, changePercent: -1.0, rsi14: 38.2 }, // +5.0% vs L
+    NVDA: { price: 99.0, fiftyTwoWeekLow: 100, changePercent: 5.0, rsi14: 27.8 }, // -1.0% vs L
+    BROKEN: { price: 100, fiftyTwoWeekLow: 90, rsi14: 15.0, error: 'Failed' },
     NOLOW: { price: 50 },
   };
   assert.deepEqual(
@@ -206,6 +211,50 @@ test('Bloomberg sort mode validation and cycling cover neutral, gainers, losers,
     ),
     ['NVDA', 'MSFT', 'AAPL', 'BROKEN', 'NOLOW']
   );
+  assert.deepEqual(
+    Array.from(
+      sortBloombergFavorites(['AAPL', 'BROKEN', 'MSFT', 'NOLOW', 'NVDA'], ['AAPL'], quotes, 'rsi')
+    ),
+    ['NVDA', 'MSFT', 'AAPL', 'BROKEN', 'NOLOW']
+  );
+});
+
+test('All-watchlists helpers combine unique symbols and aggregate pinned symbols from each list', () => {
+  const lists = [
+    { id: 'list-1', name: 'Tech', symbols: ['AAPL', 'MSFT', 'NVDA'] },
+    { id: 'list-2', name: 'ETF', symbols: ['SPY', 'AAPL', 'QQQ'] },
+  ];
+  assert.deepEqual(
+    Array.from(getCombinedListSymbols(lists)),
+    ['AAPL', 'MSFT', 'NVDA', 'SPY', 'QQQ']
+  );
+
+  const pinnedByList = {
+    'list-1': ['NVDA'],
+    'list-2': ['QQQ', 'NVDA'],
+  };
+  const effectivePinned = getEffectivePinnedSymbols(ALL_LISTS_ID, pinnedByList, lists);
+  assert.deepEqual(Array.from(effectivePinned), ['NVDA', 'QQQ']);
+  assert.deepEqual(
+    Array.from(
+      sortBloombergFavorites(
+        getCombinedListSymbols(lists),
+        effectivePinned,
+        {},
+        'neutral'
+      )
+    ),
+    ['NVDA', 'QQQ', 'AAPL', 'MSFT', 'SPY']
+  );
+
+  // Pinning AAPL in All view pins it in matching lists; unpinning NVDA removes it from all lists
+  const afterPinAapl = toggleEffectivePin(pinnedByList, ALL_LISTS_ID, 'AAPL', lists);
+  assert.equal(afterPinAapl['list-1'].includes('AAPL'), true);
+  assert.equal(afterPinAapl['list-2'].includes('AAPL'), true);
+
+  const afterUnpinNvda = toggleEffectivePin(afterPinAapl, ALL_LISTS_ID, 'NVDA', lists);
+  assert.equal(afterUnpinNvda['list-1'].includes('NVDA'), false);
+  assert.equal(afterUnpinNvda['list-2'].includes('NVDA'), false);
 });
 
 test('Period-aware Bloomberg lowest summary and sorting respect 1D and 5Y timeframes', () => {

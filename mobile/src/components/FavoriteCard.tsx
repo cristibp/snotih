@@ -77,6 +77,7 @@ export default function FavoriteCard({
 
   return (
     <TouchableOpacity
+      testID={`favorite-card-${symbol}`}
       style={[
         styles.card,
         {

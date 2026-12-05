@@ -23,10 +23,15 @@ import Svg, {
 import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, FavoriteList, MarketQuote } from '../api/types';
 import {
+  ALL_LISTS_ID,
   BloombergSortMode,
+  BloombergSortPeriodContext,
+  getBloombergSortDisplay,
+  getEffectivePinnedSymbols,
   isValidBloombergSortMode,
   NEXT_BLOOMBERG_SORT_MODE,
   sortBloombergFavorites,
+  toggleEffectivePin,
 } from '../services/bloombergSort';
 import { get52WeekSummary, getPeriodRangeSummary } from '../services/bloomberg52Week';
 import { getRsi14Summary } from '../services/bloombergRsi';
@@ -115,6 +120,12 @@ interface FavoritesBloombergGridProps {
   onManualRefresh?: () => void;
   onCalculateScore?: (symbol: string) => void;
   calculatingScoreSymbol?: string | null;
+  sortMode?: BloombergSortMode;
+  onCycleSortMode?: () => void;
+  pinnedByList?: Record<string, string[]>;
+  onTogglePin?: (symbol: string) => void;
+  onPrunePinnedSymbol?: (symbol: string) => void;
+  onPeriodContextChange?: (context: BloombergSortPeriodContext) => void;
 }
 
 interface MiniChartData {
@@ -148,34 +159,6 @@ function formatHoverTimestamp(timestamp: number, tf: string): string {
   return `${d.getDate()} ${MONTHS_RO[d.getMonth()]} '${String(d.getFullYear()).slice(2)}`;
 }
 
-const SORT_MODE_META: Record<
-  BloombergSortMode,
-  { label: string; accessibilityLabel: string; accentColor?: string; tintBg?: string }
-> = {
-  neutral: {
-    label: '⇅ Implicit',
-    accessibilityLabel: 'Sortare implicită (fixate primele). Apasă pentru Top Gainers.',
-  },
-  gainers: {
-    label: '▲ Gainers',
-    accessibilityLabel: 'Sortare Top Gainers. Apasă pentru Top Losers.',
-    accentColor: '#10B981',
-    tintBg: 'rgba(16, 185, 129, 0.18)',
-  },
-  losers: {
-    label: '▼ Losers',
-    accessibilityLabel: 'Sortare Top Losers. Apasă pentru sortare % față de minim 52W.',
-    accentColor: '#EF4444',
-    tintBg: 'rgba(239, 68, 68, 0.18)',
-  },
-  near52Low: {
-    label: '▽ % vs L',
-    accessibilityLabel: 'Sortare % față de minim 52W. Apasă pentru sortare implicită.',
-    accentColor: '#F59E0B',
-    tintBg: 'rgba(245, 158, 11, 0.18)',
-  },
-};
-
 export default function FavoritesBloombergGrid({
   favorites,
   quotes,
@@ -195,6 +178,12 @@ export default function FavoritesBloombergGrid({
   onManualRefresh,
   onCalculateScore,
   calculatingScoreSymbol,
+  sortMode: controlledSortMode,
+  onCycleSortMode,
+  pinnedByList: controlledPinnedByList,
+  onTogglePin: controlledOnTogglePin,
+  onPrunePinnedSymbol,
+  onPeriodContextChange,
 }: FavoritesBloombergGridProps) {
   const { colors, isBlack } = useTheme();
   const internalScoreDialog = useCompositeScoreDialog();
@@ -207,8 +196,10 @@ export default function FavoritesBloombergGrid({
   const [histories, setHistories] = useState<Record<string, MiniChartData>>({});
   const [globalLoading, setGlobalLoading] = useState<boolean>(true);
   const [hoverData, setHoverData] = useState<Record<string, HoverPointState | null>>({});
-  const [pinnedByList, setPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
-  const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
+  const [internalPinnedByList, setInternalPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
+  const [internalSortMode, setInternalSortMode] = useState<BloombergSortMode>(readInitialSortMode);
+  const sortMode = controlledSortMode ?? internalSortMode;
+  const pinnedByList = controlledPinnedByList ?? internalPinnedByList;
   const [refreshingSymbols, setRefreshingSymbols] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
@@ -231,15 +222,17 @@ export default function FavoritesBloombergGrid({
   // Hidratare din AsyncStorage pentru platformele native
   useEffect(() => {
     isMountedRef.current = true;
-    AsyncStorage.getItem(PINNED_STORAGE_KEY)
-      .then((raw) => {
-        if (!isMountedRef.current || hasUserToggledPinRef.current || !raw) return;
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          setPinnedByList(parsed as Record<string, string[]>);
-        }
-      })
-      .catch(() => { });
+    if (!controlledPinnedByList) {
+      AsyncStorage.getItem(PINNED_STORAGE_KEY)
+        .then((raw) => {
+          if (!isMountedRef.current || hasUserToggledPinRef.current || !raw) return;
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            setInternalPinnedByList(parsed as Record<string, string[]>);
+          }
+        })
+        .catch(() => { });
+    }
     AsyncStorage.getItem(TIMEFRAME_STORAGE_KEY)
       .then((raw) => {
         if (!isMountedRef.current || hasUserSelectedTfRef.current || !raw) return;
@@ -248,14 +241,16 @@ export default function FavoritesBloombergGrid({
         }
       })
       .catch(() => { });
-    AsyncStorage.getItem(SORT_MODE_STORAGE_KEY)
-      .then((raw) => {
-        if (!isMountedRef.current || hasUserSelectedSortRef.current || !raw) return;
-        if (isValidBloombergSortMode(raw)) {
-          setSortMode(raw);
-        }
-      })
-      .catch(() => { });
+    if (!controlledSortMode) {
+      AsyncStorage.getItem(SORT_MODE_STORAGE_KEY)
+        .then((raw) => {
+          if (!isMountedRef.current || hasUserSelectedSortRef.current || !raw) return;
+          if (isValidBloombergSortMode(raw)) {
+            setInternalSortMode(raw);
+          }
+        })
+        .catch(() => { });
+    }
     return () => {
       isMountedRef.current = false;
     };
@@ -269,8 +264,8 @@ export default function FavoritesBloombergGrid({
   }, []);
 
   const pinnedSymbols = useMemo(
-    () => pinnedByList[effectiveListKey] || [],
-    [pinnedByList, effectiveListKey]
+    () => getEffectivePinnedSymbols(effectiveListKey, pinnedByList, allLists),
+    [pinnedByList, effectiveListKey, allLists]
   );
   const pinnedSet = useMemo(() => new Set(pinnedSymbols), [pinnedSymbols]);
 
@@ -284,6 +279,10 @@ export default function FavoritesBloombergGrid({
     return map;
   }, [favorites, histories]);
 
+  useEffect(() => {
+    onPeriodContextChange?.({ periodLabel: selectedTf, candlesBySymbol });
+  }, [onPeriodContextChange, selectedTf, candlesBySymbol]);
+
   const orderedFavorites = useMemo(
     () =>
       sortBloombergFavorites(favorites, pinnedSymbols, quotes, sortMode, {
@@ -294,11 +293,15 @@ export default function FavoritesBloombergGrid({
   );
 
   const cycleSortMode = useCallback(() => {
+    if (onCycleSortMode) {
+      onCycleSortMode();
+      return;
+    }
     hasUserSelectedSortRef.current = true;
     const next = NEXT_BLOOMBERG_SORT_MODE[sortMode];
-    setSortMode(next);
+    setInternalSortMode(next);
     persistSortMode(next);
-  }, [sortMode]);
+  }, [onCycleSortMode, sortMode]);
 
   const trimmedSearch = searchQuery.trim().toUpperCase();
 
@@ -311,7 +314,7 @@ export default function FavoritesBloombergGrid({
   }, [orderedFavorites, quotes, trimmedSearch]);
 
   const otherListMatches = useMemo(() => {
-    if (!trimmedSearch || !allLists || allLists.length === 0) return [];
+    if (!trimmedSearch || !allLists || allLists.length === 0 || listId === ALL_LISTS_ID) return [];
     const matches: { list: FavoriteList; symbol: string }[] = [];
     allLists.forEach((list) => {
       if (list.id === listId) return;
@@ -326,18 +329,18 @@ export default function FavoritesBloombergGrid({
 
   const togglePin = useCallback(
     (symbol: string) => {
+      if (controlledOnTogglePin) {
+        controlledOnTogglePin(symbol);
+        return;
+      }
       hasUserToggledPinRef.current = true;
-      setPinnedByList((prev) => {
-        const current = prev[effectiveListKey] || [];
-        const nextForList = current.includes(symbol)
-          ? current.filter((s) => s !== symbol)
-          : [...current, symbol];
-        const next = { ...prev, [effectiveListKey]: nextForList };
+      setInternalPinnedByList((prev) => {
+        const next = toggleEffectivePin(prev, effectiveListKey, symbol, allLists);
         persistPinnedMap(next);
         return next;
       });
     },
-    [effectiveListKey]
+    [controlledOnTogglePin, effectiveListKey, allLists]
   );
 
   const handleConfirmRemove = useCallback(async () => {
@@ -347,16 +350,20 @@ export default function FavoritesBloombergGrid({
     setRemoveError(null);
     try {
       await onRemoveSymbol(target);
-      setPinnedByList((prev) => {
-        const current = prev[effectiveListKey] || [];
-        if (!current.includes(target)) return prev;
-        const next = {
-          ...prev,
-          [effectiveListKey]: current.filter((s) => s !== target),
-        };
-        persistPinnedMap(next);
-        return next;
-      });
+      if (onPrunePinnedSymbol) {
+        onPrunePinnedSymbol(target);
+      } else {
+        setInternalPinnedByList((prev) => {
+          const current = prev[effectiveListKey] || [];
+          if (!current.includes(target)) return prev;
+          const next = {
+            ...prev,
+            [effectiveListKey]: current.filter((s) => s !== target),
+          };
+          persistPinnedMap(next);
+          return next;
+        });
+      }
       if (isMountedRef.current) {
         setConfirmRemoveSymbol(null);
       }
@@ -1123,17 +1130,12 @@ export default function FavoritesBloombergGrid({
             })}
           </View>
 
-          {/* 4-State Sort Button: Neutral (Pinned first) -> Top Gainers -> Top Losers -> % vs Period Low */}
+          {/* 5-State Sort Button: Neutral (Pinned first) -> Top Gainers -> Top Losers -> % vs Period Low -> RSI */}
           {(() => {
-            const meta = SORT_MODE_META[sortMode];
-            const periodTag = selectedTf === '1Y' ? '52W' : selectedTf;
-            const label = sortMode === 'near52Low' ? `▽ % vs ${periodTag} L` : meta.label;
-            const accessibilityLabel =
-              sortMode === 'near52Low'
-                ? `Sortare % față de minim ${periodTag}. Apasă pentru sortare implicită.`
-                : meta.accessibilityLabel;
+            const meta = getBloombergSortDisplay(sortMode, selectedTf);
             return (
               <TouchableOpacity
+                testID="bloomberg-sort-btn"
                 style={[
                   styles.sortToggleBtn,
                   {
@@ -1144,7 +1146,7 @@ export default function FavoritesBloombergGrid({
                 onPress={cycleSortMode}
                 activeOpacity={0.7}
                 accessibilityRole="button"
-                accessibilityLabel={accessibilityLabel}
+                accessibilityLabel={meta.accessibilityLabel}
               >
                 <Text
                   style={[
@@ -1152,7 +1154,7 @@ export default function FavoritesBloombergGrid({
                     { color: meta.accentColor ?? colors.text },
                   ]}
                 >
-                  {label}
+                  {meta.label}
                 </Text>
               </TouchableOpacity>
             );

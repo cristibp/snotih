@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Modal,
   StyleSheet,
@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { TouchableOpacity, View, ScrollView } from '../compat/layout';
 import { FavoriteList } from '../api/types';
+import { ALL_LISTS_ID, getCombinedListSymbols } from '../services/bloombergSort';
 import { useTheme } from '../theme/ThemeContext';
 
 interface FavoriteListPickerProps {
@@ -45,7 +46,9 @@ export default function FavoriteListPicker({
   const [newListIcon, setNewListIcon] = useState('⭐');
   const [newListColor, setNewListColor] = useState('#3B82F6');
 
-  const activeList = allLists.find((l) => l.id === activeListId);
+  const isAllListsActive = activeListId === ALL_LISTS_ID;
+  const activeList = isAllListsActive ? null : allLists.find((l) => l.id === activeListId);
+  const allSymbolsCount = useMemo(() => getCombinedListSymbols(allLists).length, [allLists]);
 
   const handleCreateList = async () => {
     if (!newListName.trim()) return;
@@ -97,22 +100,23 @@ export default function FavoriteListPicker({
     <View style={styles.container}>
       {/* Active List Pill (tap to toggle dropdown) */}
       <TouchableOpacity
+        testID="favorite-list-picker-btn"
         style={[
           styles.activePill,
           {
             backgroundColor: isBlack ? '#1E293B' : colors.card,
-            borderColor: activeList?.color || colors.cardBorder,
+            borderColor: isAllListsActive ? '#3B82F6' : (activeList?.color || colors.cardBorder),
           },
         ]}
         onPress={() => setIsDropdownOpen(!isDropdownOpen)}
         activeOpacity={0.7}
       >
-        <Text style={styles.activeIcon}>{activeList?.icon || '⭐'}</Text>
+        <Text style={styles.activeIcon}>{isAllListsActive ? '🌐' : (activeList?.icon || '⭐')}</Text>
         <Text style={[styles.activeName, { color: colors.text }]} numberOfLines={1}>
-          {activeList?.name || 'Favorite'}
+          {isAllListsActive ? 'Toate' : (activeList?.name || 'Favorite')}
         </Text>
         <Text style={[styles.activeCount, { color: colors.textMuted }]}>
-          ({activeList?.symbols.length || 0})
+          ({isAllListsActive ? allSymbolsCount : (activeList?.symbols.length || 0)})
         </Text>
         <Text style={[styles.chevron, { color: colors.textMuted }]}>
           {isDropdownOpen ? '▲' : '▼'}
@@ -157,6 +161,37 @@ export default function FavoriteListPicker({
             </View>
 
             <ScrollView style={styles.dropdownScroll} nestedScrollEnabled>
+              {allLists.length > 0 && (
+                <TouchableOpacity
+                  testID="favorite-list-option-all"
+                  style={[
+                    styles.dropdownItem,
+                    isAllListsActive && {
+                      backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                    },
+                    { borderBottomColor: colors.cardBorder },
+                  ]}
+                  onPress={() => {
+                    onSwitchList(ALL_LISTS_ID);
+                    setIsDropdownOpen(false);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.dropdownItemLeft}>
+                    <Text style={styles.dropdownItemIcon}>🌐</Text>
+                    <View>
+                      <View style={styles.dropdownItemNameRow}>
+                        <Text style={[styles.dropdownItemName, { color: colors.text }]} numberOfLines={1}>
+                          Toate watchlist-urile
+                        </Text>
+                      </View>
+                      <Text style={[styles.dropdownItemCount, { color: colors.textMuted }]}>
+                        {allSymbolsCount} simboluri · {allLists.length} liste
+                      </Text>
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              )}
               {allLists.map((list) => (
                 <TouchableOpacity
                   key={list.id}

@@ -300,6 +300,19 @@ test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', 
   await expect(page.getByTestId('bloomberg-52w-AAPL')).toContainText('1D:');
 
   await page.getByRole('button', { name: /Sortare % față de minim 1D/ }).click();
+  await expect(page.getByRole('button', { name: /Sortare RSI/ })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('rsi');
+
+  // Verify RSI sort also applies to the Watchlist left sidebar (SPY 27.8 < NVDA 32.5 < MSFT 38.2 < AAPL 52.4)
+  await expect.poll(async () => {
+    const syms = ['SPY', 'NVDA', 'MSFT', 'AAPL'];
+    const ys = await Promise.all(
+      syms.map(async (s) => (await page.getByTestId(`favorite-card-${s}`).boundingBox()).y)
+    );
+    return ys[0] < ys[1] && ys[1] < ys[2] && ys[2] < ys[3];
+  }).toBe(true);
+
+  await page.getByRole('button', { name: /Sortare RSI/ }).click();
   await expect(page.getByRole('button', { name: /Sortare implicită/ })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('@watchlist_bloomberg_sort_mode'))).toBe('neutral');
 
@@ -499,5 +512,39 @@ test('mobile portrait uses compact floating bottom pill, collapsible handle, and
   await expect(page.getByTestId('mobile-menu-device-profile')).toBeVisible();
   await page.getByTestId('mobile-menu-logout').click();
   await expect(page.getByText('Sign in with Google', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('All-watchlists option combines symbols from all lists and respects pinned symbols from each list', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+  await page.addInitScript(() => {
+    localStorage.setItem('@watchlist_bloomberg_pinned', JSON.stringify({
+      'test-list': ['NVDA'],
+      'reserve-list': ['AAPL'],
+    }));
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+
+  await page.getByTestId('favorite-list-picker-btn').click();
+  const allOption = page.getByTestId('favorite-list-option-all');
+  await expect(allOption).toBeVisible();
+  await allOption.click();
+
+  await expect(page.getByTestId('favorite-list-picker-btn')).toContainText('Toate');
+  await expect(page.getByTestId('favorite-list-picker-btn')).toContainText('(4)');
+
+  // In neutral mode, pinned symbols from both lists (NVDA from test-list, AAPL from reserve-list) appear before MSFT and SPY
+  await expect.poll(async () => {
+    const syms = ['NVDA', 'AAPL', 'MSFT', 'SPY'];
+    const ys = await Promise.all(
+      syms.map(async (s) => (await page.getByTestId(`favorite-card-${s}`).boundingBox()).y)
+    );
+    return ys[0] < ys[1] && ys[1] < ys[2] && ys[2] < ys[3];
+  }).toBe(true);
+
   expect(errors).toEqual([]);
 });
