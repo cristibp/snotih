@@ -89,10 +89,11 @@ export function getBloombergSortDisplay(
   if (sortMode !== 'near52Low') {
     return base;
   }
-  const periodTag = !periodLabel || periodLabel === '1Y' ? '52W' : periodLabel;
+  const periodTag = periodLabel || '52W';
   return {
     ...base,
     label: `▽ % vs ${periodTag} L`,
+    shortLabel: periodLabel ? `▽${periodTag}L` : base.shortLabel,
     accessibilityLabel: `Sortare % față de minim ${periodTag}. Apasă pentru sortare RSI.`,
     sidebarAccessibilityLabel: `Ordine listă: % față de minim ${periodTag}. Apasă pentru sortare RSI.`,
   };

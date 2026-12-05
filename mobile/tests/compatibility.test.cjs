@@ -32,6 +32,7 @@ const {
 } = load('src/services/chartMeasure.ts');
 const {
   ALL_LISTS_ID,
+  getBloombergSortDisplay,
   getCombinedListSymbols,
   getEffectivePinnedSymbols,
   isValidBloombergSortMode,
@@ -299,6 +300,14 @@ test('Period-aware Bloomberg lowest summary and sorting respect 1D and 5Y timefr
     ),
     ['AAPL', 'MSFT']
   );
+
+  for (const period of ['1D', '5D', '1M', '1Y', '5Y', '10Y']) {
+    const meta = getBloombergSortDisplay('near52Low', period);
+    assert.equal(meta.label, `▽ % vs ${period} L`);
+    assert.equal(meta.shortLabel, `▽${period}L`);
+  }
+  assert.equal(getBloombergSortDisplay('near52Low').label, '▽ % vs 52W L');
+  assert.equal(getBloombergSortDisplay('near52Low').shortLabel, '▽L');
 });
 
 test('Chart measure tool computes delta Y, percentage change, and time/interval span', () => {

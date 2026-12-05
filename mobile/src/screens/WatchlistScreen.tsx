@@ -43,7 +43,14 @@ type ViewMode = 'detail' | 'grid' | 'compare';
 type MobileSubMode = 'chart' | 'cards';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
+const TIMEFRAME_STORAGE_KEY = '@watchlist_bloomberg_timeframe';
 const SORT_MODE_STORAGE_KEY = '@watchlist_bloomberg_sort_mode';
+const VALID_TIMEFRAMES = new Set(['1D', '5D', '1M', '1Y', '5Y', '10Y']);
+
+function readInitialTimeframe(): string {
+  const raw = readStoredValue(TIMEFRAME_STORAGE_KEY);
+  return raw && VALID_TIMEFRAMES.has(raw) ? raw : '1D';
+}
 
 function readInitialSortMode(): BloombergSortMode {
   const raw = readStoredValue(SORT_MODE_STORAGE_KEY);
@@ -81,7 +88,9 @@ export default function WatchlistScreen({
   const [internalKioskMode, setInternalKioskMode] = useState<boolean>(false);
   const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
   const [pinnedByList, setPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
-  const [bloombergPeriodContext, setBloombergPeriodContext] = useState<BloombergSortPeriodContext | null>(null);
+  const [bloombergPeriodContext, setBloombergPeriodContext] = useState<BloombergSortPeriodContext | null>(() => ({
+    periodLabel: readInitialTimeframe(),
+  }));
   const hasUserSelectedSortRef = useRef(false);
   const hasUserToggledPinRef = useRef(false);
   const scoreDialog = useCompositeScoreDialog();
@@ -103,6 +112,14 @@ export default function WatchlistScreen({
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           setPinnedByList(parsed as Record<string, string[]>);
         }
+      })
+      .catch(() => {});
+    AsyncStorage.getItem(TIMEFRAME_STORAGE_KEY)
+      .then((raw) => {
+        if (!mounted || !raw || !VALID_TIMEFRAMES.has(raw)) return;
+        setBloombergPeriodContext((prev) =>
+          prev?.candlesBySymbol ? prev : { periodLabel: raw }
+        );
       })
       .catch(() => {});
     return () => {
