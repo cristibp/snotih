@@ -87,6 +87,22 @@ test('forceRefresh bypasses memory cache for quotes and history', async () => {
         },
       };
     }
+    if (url === 'https://fc.yahoo.com') {
+      return { headers: { 'set-cookie': ['A3=testcookie; Path=/'] } };
+    }
+    if (url.includes('/v1/test/getcrumb')) {
+      return { data: 'crumb123' };
+    }
+    if (url.includes('/v10/finance/quoteSummary/')) {
+      return {
+        data: {
+          quoteSummary: {
+            result: [{ summaryDetail: { forwardPE: { raw: 21.4 } } }],
+            error: null,
+          },
+        },
+      };
+    }
     if (url.includes('range=3mo&interval=1d')) {
       return {
         data: {
@@ -154,11 +170,13 @@ test('forceRefresh bypasses memory cache for quotes and history', async () => {
     assert.equal(q1.source, 'yahoo');
     assert.equal(q1.peRatio, 25.5);
     assert.equal(q1.peRatioAsOf, '2025-01-01');
+    assert.equal(q1.forwardPeRatio, 21.4);
 
     const qCached = await getQuoteForSymbol('TEST');
     assert.equal(qCached.source, 'cached');
     assert.equal(qCached.price, 150);
     assert.equal(qCached.peRatio, 25.5);
+    assert.equal(qCached.forwardPeRatio, 21.4);
     assert.equal(quoteCallCount, 1);
 
     const qForced = await getQuoteForSymbol('TEST', true);
@@ -166,6 +184,7 @@ test('forceRefresh bypasses memory cache for quotes and history', async () => {
     assert.equal(qForced.price, 152.5);
     assert.equal(quoteCallCount, 2);
     assert.equal(qForced.peRatio, 25.5);
+    assert.equal(qForced.forwardPeRatio, 21.4);
     assert.equal(fundamentalsCallCount, 1);
 
     const h1 = await fetchWatchlistCandles('TEST', '1d', '5m');
@@ -243,7 +262,7 @@ test('Yahoo quote extracts fiftyTwoWeekHigh and fiftyTwoWeekLow without extra re
   let chartCalls = 0;
 
   axios.get = async (url) => {
-    if (url.includes('/fundamentals-timeseries/')) {
+    if (url.includes('/fundamentals-timeseries/') || url.includes('fc.yahoo.com') || url.includes('/getcrumb') || url.includes('/quoteSummary/')) {
       return { data: { timeseries: { result: [], error: null } } };
     }
     if (url.includes('range=3mo&interval=1d')) {
@@ -298,7 +317,7 @@ test('Finnhub quote populates and caches 52-week range from Yahoo chart metadata
     if (url.includes('finnhub.io/api/v1/quote')) {
       return { data: { c: 210, d: 2, dp: 0.96, h: 212, l: 207, o: 208, pc: 208, t: 1700000000 } };
     }
-    if (url.includes('/fundamentals-timeseries/')) {
+    if (url.includes('/fundamentals-timeseries/') || url.includes('fc.yahoo.com') || url.includes('/getcrumb') || url.includes('/quoteSummary/')) {
       return { data: { timeseries: { result: [], error: null } } };
     }
     if (url.includes('range=3mo&interval=1d')) {
@@ -366,7 +385,7 @@ test('getQuoteForSymbol computes and caches 14-day Wilder RSI and degrades clean
   ];
 
   axios.get = async (url) => {
-    if (url.includes('/fundamentals-timeseries/')) {
+    if (url.includes('/fundamentals-timeseries/') || url.includes('fc.yahoo.com') || url.includes('/getcrumb') || url.includes('/quoteSummary/')) {
       return { data: { timeseries: { result: [], error: null } } };
     }
     if (url.includes('range=3mo&interval=1d')) {

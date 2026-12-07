@@ -280,6 +280,8 @@ export interface MarketQuote {
   /** Latest reported trailing-twelve-month P/E; null when unavailable or non-positive. */
   peRatio?: number | null;
   peRatioAsOf?: string; // YYYY-MM-DD
+  /** Forward P/E estimate; null when unavailable or non-positive. */
+  forwardPeRatio?: number | null;
   /** 52-week high price; null when unavailable. */
   fiftyTwoWeekHigh?: number | null;
   /** 52-week low price; null when unavailable. */

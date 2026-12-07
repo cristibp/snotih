@@ -506,6 +506,11 @@ export default function FavoritesBloombergGrid({
     const peLabel = typeof peRatio === 'number' && Number.isFinite(peRatio) && peRatio > 0
       ? peRatio.toFixed(1)
       : '—';
+    const forwardPeRatio = quote?.forwardPeRatio;
+    const forwardPeLabel = typeof forwardPeRatio === 'number' && Number.isFinite(forwardPeRatio) && forwardPeRatio > 0
+      ? forwardPeRatio.toFixed(1)
+      : null;
+    const peDisplayText = forwardPeLabel ? `P/E ${peLabel} (${forwardPeLabel})` : `P/E ${peLabel}`;
     const hist = histories[symbol];
     const candles = hist?.candles || [];
     const isLoadingCandles = hist?.isLoading ?? globalLoading;
@@ -676,9 +681,9 @@ export default function FavoritesBloombergGrid({
               </Text>
               <Text
                 style={[styles.peText, { color: colors.textMuted }]}
-                accessibilityLabel={`P/E (ultimele 12 luni): ${peLabel === '—' ? 'indisponibil' : peLabel}${quote?.peRatioAsOf ? `, la ${quote.peRatioAsOf}` : ''}`}
+                accessibilityLabel={`P/E (ultimele 12 luni): ${peLabel === '—' ? 'indisponibil' : peLabel}${quote?.peRatioAsOf ? `, la ${quote.peRatioAsOf}` : ''}${forwardPeLabel ? `, Forward P/E: ${forwardPeLabel}` : ''}`}
               >
-                P/E {peLabel}
+                {peDisplayText}
               </Text>
               <View
                 testID={`bloomberg-rsi-${symbol}`}
@@ -1163,29 +1168,29 @@ export default function FavoritesBloombergGrid({
           })()}
 
           {/* Search toggle & Add Symbol shortcuts */}
-            {!isKiosk && !isDesktop && (
-          <TouchableOpacity
-            style={[
-              styles.headerActionBtn,
-              (isSearchOpen || searchQuery.trim().length > 0)
-                ? { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: '#3B82F6' }
-                : {
-                  backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
-                  borderColor: colors.cardBorder,
-                },
-            ]}
-            onPress={() => {
-              if (isSearchOpen && searchQuery) {
-                setSearchQuery('');
-              }
-              setIsSearchOpen((prev) => !prev);
-            }}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Caută simboluri în watchlist-uri"
-          >
-            <Text style={[styles.headerActionBtnText, { color: colors.text }]}>🔍</Text>
-          </TouchableOpacity>
+          {!isKiosk && !isDesktop && (
+            <TouchableOpacity
+              style={[
+                styles.headerActionBtn,
+                (isSearchOpen || searchQuery.trim().length > 0)
+                  ? { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: '#3B82F6' }
+                  : {
+                    backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                    borderColor: colors.cardBorder,
+                  },
+              ]}
+              onPress={() => {
+                if (isSearchOpen && searchQuery) {
+                  setSearchQuery('');
+                }
+                setIsSearchOpen((prev) => !prev);
+              }}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Caută simboluri în watchlist-uri"
+            >
+              <Text style={[styles.headerActionBtnText, { color: colors.text }]}>🔍</Text>
+            </TouchableOpacity>
           )}
 
           {!isKiosk && onOpenAddModal && (
@@ -1257,7 +1262,7 @@ export default function FavoritesBloombergGrid({
         </View>
       </View>
 
-        {/* Search bar across watchlists (always visible on desktop, collapsible on mobile/tablet) */ }
+      {/* Search bar across watchlists (always visible on desktop, collapsible on mobile/tablet) */}
       {!isKiosk && (isDesktop || isSearchOpen || searchQuery.trim().length > 0) && (
         <View style={styles.searchSection}>
           <View

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test, beforeEach, afterEach } = require('node:test');
 const axios = require('axios');
-const { getPriceEarnings, resetFundamentalsCache } = require('../dist/services/marketFundamentalsService');
+const { getForwardPriceEarnings, getPriceEarnings, resetFundamentalsCache } = require('../dist/services/marketFundamentalsService');
 const { getQuoteForSymbol, resetQuoteCache } = require('../dist/services/marketQuoteService');
 const { watchlistConfig } = require('../dist/config/watchlistConfig');
 
@@ -125,12 +125,101 @@ test('provider errors are retried after five minutes instead of being cached as 
 
 test('a fundamentals failure does not discard a valid quote', async () => {
   axios.get = async (url) => {
-    if (url.includes('/fundamentals-timeseries/')) throw new Error('Rate limited');
+    if (url.includes('/fundamentals-timeseries/') || url.includes('fc.yahoo.com') || url.includes('/quoteSummary/')) {
+      throw new Error('Rate limited');
+    }
     assert.ok(url.includes('/v8/finance/chart/AAPL'));
     return { data: { chart: { result: [{ meta: { regularMarketPrice: 150 } }] } } };
   };
   const quote = await getQuoteForSymbol('AAPL');
   assert.equal(quote.price, 150);
   assert.equal(quote.peRatio, null);
+  assert.equal(quote.forwardPeRatio, null);
   assert.equal(quote.error, undefined);
+});
+
+test('getForwardPriceEarnings fetches Yahoo crumb, parses forwardPE, caches for 6h, and skips indices/futures', async () => {
+  let now = Date.UTC(2025, 2, 1);
+  Date.now = () => now;
+  let crumbCalls = 0;
+  let summaryCalls = 0;
+
+  axios.get = async (url, config) => {
+    if (url === 'https://fc.yahoo.com') {
+      return { headers: { 'set-cookie': ['A3=testcookie; Path=/; Secure'] } };
+    }
+    if (url.includes('/v1/test/getcrumb')) {
+      crumbCalls += 1;
+      assert.equal(config.headers.Cookie, 'A3=testcookie');
+      return { data: 'crumb123' };
+    }
+    if (url.includes('/v10/finance/quoteSummary/')) {
+      summaryCalls += 1;
+      assert.equal(config.params.crumb, 'crumb123');
+      assert.equal(config.headers.Cookie, 'A3=testcookie');
+      return {
+        data: {
+          quoteSummary: {
+            result: [{ summaryDetail: { forwardPE: { raw: 21.4 } } }],
+            error: null,
+          },
+        },
+      };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  assert.equal(await getForwardPriceEarnings('^VIX'), null);
+  assert.equal(await getForwardPriceEarnings('GC=F'), null);
+  assert.equal(await getForwardPriceEarnings(''), null);
+  assert.equal(summaryCalls, 0);
+
+  assert.equal(await getForwardPriceEarnings(' aapl '), 21.4);
+  assert.equal(await getForwardPriceEarnings('AAPL'), 21.4);
+  assert.equal(crumbCalls, 1);
+  assert.equal(summaryCalls, 1);
+
+  now += 6 * 60 * 60 * 1000;
+  assert.equal(await getForwardPriceEarnings('AAPL'), 21.4);
+  assert.equal(crumbCalls, 2);
+  assert.equal(summaryCalls, 2);
+});
+
+test('getForwardPriceEarnings rejects non-positive values and retries failures after 5 minutes', async () => {
+  let now = Date.UTC(2025, 2, 1);
+  Date.now = () => now;
+  let attempt = 0;
+
+  axios.get = async (url) => {
+    if (url === 'https://fc.yahoo.com') {
+      return { headers: { 'set-cookie': 'A3=testcookie; Path=/' } };
+    }
+    if (url.includes('/v1/test/getcrumb')) {
+      return { data: 'crumb123' };
+    }
+    attempt += 1;
+    if (attempt === 1) {
+      throw new Error('Temporary outage');
+    }
+    return {
+      data: {
+        quoteSummary: {
+          result: [{ defaultKeyStatistics: { forwardPE: { raw: attempt === 2 ? -5 : 19.8 } } }],
+          error: null,
+        },
+      },
+    };
+  };
+
+  assert.equal(await getForwardPriceEarnings('MSFT'), null);
+  assert.equal(await getForwardPriceEarnings('MSFT'), null);
+  assert.equal(attempt, 1);
+
+  now += 5 * 60 * 1000;
+  assert.equal(await getForwardPriceEarnings('MSFT'), null);
+  assert.equal(attempt, 2);
+
+  now += 6 * 60 * 60 * 1000;
+  assert.equal(await getForwardPriceEarnings('MSFT'), 19.8);
+  assert.equal(attempt, 3);
 });

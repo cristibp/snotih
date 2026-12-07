@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { MarketQuote, WatchlistSymbolMeta } from '../types';
 import { watchlistConfig } from '../config/watchlistConfig';
-import { getPriceEarnings } from './marketFundamentalsService';
+import { getForwardPriceEarnings, getPriceEarnings } from './marketFundamentalsService';
 import { calculateRSI } from './rsiService';
 
 const HTTP_HEADERS = {
@@ -328,14 +328,16 @@ export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = 
   if (quote) {
     const needs52Week =
       quote.fiftyTwoWeekHigh === undefined && quote.fiftyTwoWeekLow === undefined;
-    const [fundamentals, range52Week, rsi14] = await Promise.all([
+    const [fundamentals, forwardPeRatio, range52Week, rsi14] = await Promise.all([
       getPriceEarnings(cleanSym),
+      getForwardPriceEarnings(cleanSym),
       needs52Week ? get52WeekRange(cleanSym) : Promise.resolve(null),
       getDailyRsi14(cleanSym),
     ]);
     quote = {
       ...quote,
       ...fundamentals,
+      forwardPeRatio,
       ...(range52Week ?? {}),
       rsi14,
     };
