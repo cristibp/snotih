@@ -36,6 +36,7 @@ export interface UseFavoriteListsReturn {
   addSymbols: (symbols: string[]) => Promise<void>;
   removeSymbols: (symbols: string[]) => Promise<void>;
   setSymbols: (symbols: string[]) => Promise<void>;
+  setPinnedForLists: (updates: Record<string, string[]>) => Promise<void>;
 
   // Switch active list (local-only)
   switchList: (listId: string) => void;
@@ -369,6 +370,39 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
     [activeList, allLists, defaultListId, applyUpdatedList]
   );
 
+  // ─── Persist pinned symbols per list ───
+  const setPinnedForLists = useCallback(
+    async (updates: Record<string, string[]>) => {
+      const entries = Object.entries(updates);
+      if (entries.length === 0) return;
+
+      // Optimistic local state + offline cache update
+      setAllLists((prev) => {
+        const nextLists = prev.map((l) =>
+          Object.prototype.hasOwnProperty.call(updates, l.id)
+            ? { ...l, pinned: updates[l.id] }
+            : l
+        );
+        cacheLocally({
+          version: 1,
+          defaultListId,
+          lists: nextLists,
+        });
+        return nextLists;
+      });
+
+      try {
+        for (const [listId, pinned] of entries) {
+          const updated = await updateFavoriteList(listId, { pinned });
+          applyUpdatedList(updated);
+        }
+      } catch (err: any) {
+        console.warn('[useFavoriteLists] Failed to persist pinned symbols:', err);
+      }
+    },
+    [applyUpdatedList, cacheLocally, defaultListId]
+  );
+
   return {
     allLists,
     activeList,
@@ -388,6 +422,7 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
     addSymbols,
     removeSymbols,
     setSymbols,
+    setPinnedForLists,
     switchList,
     isLoading,
     isSaving,

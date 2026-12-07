@@ -1390,15 +1390,15 @@ app.get('/api/favorites/lists/:listId', async (req, res) => {
 /**
  * POST /api/favorites/lists
  * Creates a new favorite list.
- * Body: { name: string, symbols?: string[], icon?: string, color?: string }
+ * Body: { name: string, symbols?: string[], pinned?: string[], icon?: string, color?: string }
  */
 app.post('/api/favorites/lists', async (req, res) => {
   try {
-    const { name, symbols, icon, color } = req.body ?? {};
+    const { name, symbols, pinned, icon, color } = req.body ?? {};
     if (!name || typeof name !== 'string') {
       return res.status(400).json({ error: 'Campul "name" (string) este obligatoriu.' });
     }
-    const newList = await createList({ name, symbols, icon, color });
+    const newList = await createList({ name, symbols, pinned, icon, color });
     return res.status(201).json(newList);
   } catch (err: any) {
     console.error('Eroare la POST /api/favorites/lists:', err);
@@ -1411,13 +1411,13 @@ app.post('/api/favorites/lists', async (req, res) => {
 
 /**
  * PUT /api/favorites/lists/:listId
- * Updates an existing list's metadata and/or symbols.
- * Body: { name?: string, icon?: string, color?: string, symbols?: string[] }
+ * Updates an existing list's metadata, symbols, and/or pinned symbols.
+ * Body: { name?: string, icon?: string, color?: string, symbols?: string[], pinned?: string[] }
  */
 app.put('/api/favorites/lists/:listId', async (req, res) => {
   try {
-    const { name, icon, color, symbols } = req.body ?? {};
-    const updated = await updateList(req.params.listId, { name, icon, color, symbols });
+    const { name, icon, color, symbols, pinned } = req.body ?? {};
+    const updated = await updateList(req.params.listId, { name, icon, color, symbols, pinned });
     return res.json(updated);
   } catch (err: any) {
     if (err.message?.includes('not found')) {

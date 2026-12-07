@@ -160,18 +160,23 @@ export async function getListById(listId: string): Promise<FavoriteList | null> 
 export async function createList(params: {
   name: string;
   symbols?: string[];
+  pinned?: string[];
   icon?: string;
   color?: string;
 }): Promise<FavoriteList> {
   const { data, sha } = await readListsFile();
   const now = new Date().toISOString();
+  const symbols = normalizeSymbols(params.symbols || []);
+  const symbolSet = new Set(symbols);
+  const pinned = normalizeSymbols(params.pinned || []).filter((s) => symbolSet.has(s));
 
   const newList: FavoriteList = {
     id: generateListId(params.name),
     name: params.name,
     icon: params.icon,
     color: params.color,
-    symbols: normalizeSymbols(params.symbols || []),
+    symbols,
+    pinned,
     createdAt: now,
     updatedAt: now,
   };
@@ -192,7 +197,7 @@ export async function createList(params: {
  */
 export async function updateList(
   listId: string,
-  patch: Partial<Pick<FavoriteList, 'name' | 'icon' | 'color' | 'symbols'>>
+  patch: Partial<Pick<FavoriteList, 'name' | 'icon' | 'color' | 'symbols' | 'pinned'>>
 ): Promise<FavoriteList> {
   const { data, sha } = await readListsFile();
   const index = data.lists.findIndex((l) => l.id === listId);
@@ -205,7 +210,17 @@ export async function updateList(
   if (patch.name !== undefined) list.name = patch.name;
   if (patch.icon !== undefined) list.icon = patch.icon;
   if (patch.color !== undefined) list.color = patch.color;
-  if (patch.symbols !== undefined) list.symbols = normalizeSymbols(patch.symbols);
+  if (patch.symbols !== undefined) {
+    list.symbols = normalizeSymbols(patch.symbols);
+    if (Array.isArray(list.pinned) && patch.pinned === undefined) {
+      const symbolSet = new Set(list.symbols);
+      list.pinned = list.pinned.filter((s) => symbolSet.has(s.trim().toUpperCase()));
+    }
+  }
+  if (patch.pinned !== undefined) {
+    const symbolSet = new Set(list.symbols);
+    list.pinned = normalizeSymbols(patch.pinned).filter((s) => symbolSet.has(s));
+  }
   list.updatedAt = new Date().toISOString();
 
   data.lists[index] = list;
@@ -274,6 +289,9 @@ export async function removeSymbolsFromList(listId: string, symbols: string[]): 
   const normalizedToRemove = normalizeSymbols(symbols);
   const toRemove = new Set(normalizedToRemove);
   list.symbols = list.symbols.filter((s) => !toRemove.has(s.trim().toUpperCase()));
+  if (Array.isArray(list.pinned)) {
+    list.pinned = list.pinned.filter((s) => !toRemove.has(s.trim().toUpperCase()));
+  }
   list.updatedAt = new Date().toISOString();
 
   data.lists[index] = list;

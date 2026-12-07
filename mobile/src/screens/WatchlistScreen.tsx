@@ -90,7 +90,7 @@ export default function WatchlistScreen({
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [internalKioskMode, setInternalKioskMode] = useState<boolean>(false);
   const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
-  const [pinnedByList, setPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
+  const [localPinnedByList, setLocalPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
   const [bloombergPeriodContext, setBloombergPeriodContext] = useState<BloombergSortPeriodContext | null>(() => ({
     periodLabel: readInitialTimeframe(),
   }));
@@ -113,7 +113,7 @@ export default function WatchlistScreen({
         if (!mounted || hasUserToggledPinRef.current || !raw) return;
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          setPinnedByList(parsed as Record<string, string[]>);
+          setLocalPinnedByList(parsed as Record<string, string[]>);
         }
       })
       .catch(() => {});
@@ -161,11 +161,22 @@ export default function WatchlistScreen({
     setDefault,
     removeSymbols,
     setSymbols: setListSymbols,
+    setPinnedForLists,
     switchList,
     isLoading: listsLoading,
     isSaving: listsSaving,
     error: listsError,
   } = useFavoriteLists();
+
+  const pinnedByList = useMemo(() => {
+    const merged: Record<string, string[]> = { ...localPinnedByList };
+    for (const list of allLists) {
+      if (Array.isArray(list.pinned)) {
+        merged[list.id] = list.pinned;
+      }
+    }
+    return merged;
+  }, [localPinnedByList, allLists]);
 
   // ─── Watchlist Polling (using external favorites from GitHub lists) ───
   const allPinnedSymbols = useMemo(
@@ -223,37 +234,51 @@ export default function WatchlistScreen({
   const handleTogglePin = useCallback(
     (symbol: string) => {
       hasUserToggledPinRef.current = true;
-      setPinnedByList((prev) => {
-        const next = toggleEffectivePin(prev, effectiveListKey, symbol, allLists);
-        AsyncStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next)).catch((err) => {
-          console.warn('Failed to save pinned symbols to AsyncStorage:', err);
-        });
-        return next;
+      const next = toggleEffectivePin(pinnedByList, effectiveListKey, symbol, allLists);
+      setLocalPinnedByList(next);
+      AsyncStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next)).catch((err) => {
+        console.warn('Failed to save pinned symbols to AsyncStorage:', err);
       });
+      const updates: Record<string, string[]> = {};
+      for (const list of allLists) {
+        const prevArr = pinnedByList[list.id] || [];
+        const nextArr = next[list.id] || [];
+        if (prevArr.length !== nextArr.length || prevArr.some((s, i) => s !== nextArr[i])) {
+          updates[list.id] = nextArr;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setPinnedForLists(updates);
+      }
     },
-    [effectiveListKey, allLists]
+    [pinnedByList, effectiveListKey, allLists, setPinnedForLists]
   );
 
   const handlePrunePinnedSymbol = useCallback(
     (symbol: string) => {
-      setPinnedByList((prev) => {
-        let changed = false;
-        const next: Record<string, string[]> = { ...prev };
-        const keysToUpdate = (isAllListsActive || isPinnedListActive) ? Object.keys(next) : [effectiveListKey];
-        for (const key of keysToUpdate) {
-          if (next[key]?.includes(symbol)) {
-            next[key] = next[key].filter((s) => s !== symbol);
-            changed = true;
+      let changed = false;
+      const next: Record<string, string[]> = { ...pinnedByList };
+      const updates: Record<string, string[]> = {};
+      const keysToUpdate = (isAllListsActive || isPinnedListActive) ? Object.keys(next) : [effectiveListKey];
+      for (const key of keysToUpdate) {
+        if (next[key]?.includes(symbol)) {
+          next[key] = next[key].filter((s) => s !== symbol);
+          changed = true;
+          if (allLists.some((l) => l.id === key)) {
+            updates[key] = next[key];
           }
         }
-        if (!changed) return prev;
-        AsyncStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next)).catch((err) => {
-          console.warn('Failed to save pinned symbols to AsyncStorage:', err);
-        });
-        return next;
+      }
+      if (!changed) return;
+      setLocalPinnedByList(next);
+      AsyncStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next)).catch((err) => {
+        console.warn('Failed to save pinned symbols to AsyncStorage:', err);
       });
+      if (Object.keys(updates).length > 0) {
+        setPinnedForLists(updates);
+      }
     },
-    [effectiveListKey, isAllListsActive, isPinnedListActive]
+    [pinnedByList, effectiveListKey, isAllListsActive, isPinnedListActive, allLists, setPinnedForLists]
   );
 
   const pinnedSymbols = useMemo(

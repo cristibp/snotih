@@ -580,6 +580,62 @@ test('Pinned-watchlists option shows only pinned symbols from all watchlists', a
   expect(errors).toEqual([]);
 });
 
+test('Pinned symbols load from lists.json and persist via PUT /api/favorites/lists/:listId', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+
+  const putPayloads = [];
+  const baseDate = '2026-04-06T00:00:00.000Z';
+  let serverLists = [{
+    id: 'test-list',
+    name: 'Compatibility',
+    symbols: ['AAPL', 'MSFT', 'NVDA', 'SPY'],
+    pinned: ['NVDA'],
+    createdAt: baseDate,
+    updatedAt: baseDate,
+    color: '#3B82F6',
+    icon: '📊',
+  }];
+
+  await page.route('**/api/favorites/lists*', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'PUT' && url.pathname === '/api/favorites/lists/test-list') {
+      const payload = req.postDataJSON();
+      putPayloads.push(payload);
+      serverLists = serverLists.map((l) => (l.id === 'test-list' ? { ...l, ...payload } : l));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(serverLists[0]),
+      });
+    }
+    if (req.method() === 'GET' && url.pathname === '/api/favorites/lists') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ version: 1, defaultListId: 'test-list', lists: serverLists }),
+      });
+    }
+    return route.fallback();
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+  await page.getByRole('button', { name: 'Comuta afisare multi-grafic favorite stil Bloomberg' }).click();
+
+  await expect(page.getByRole('button', { name: 'Anulează fixarea NVDA' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fixează MSFT la început' }).click();
+
+  await expect.poll(() => putPayloads.length).toBe(1);
+  expect(putPayloads[0]).toEqual({ pinned: ['NVDA', 'MSFT'] });
+  await expect(page.getByRole('button', { name: 'Anulează fixarea MSFT' })).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
 test('mobile 390px watchlist toolbar has no overlap, kiosk works cleanly, menu navigates, and metrics have contrast', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

@@ -381,6 +381,7 @@ export async function fetchFavoriteList(listId: string): Promise<FavoriteList> {
 export async function createFavoriteList(params: {
   name: string;
   symbols?: string[];
+  pinned?: string[];
   icon?: string;
   color?: string;
 }): Promise<FavoriteList> {
@@ -396,11 +397,11 @@ export async function createFavoriteList(params: {
 }
 
 /**
- * Actualizeaza o lista existenta (metadata si/sau simboluri).
+ * Actualizeaza o lista existenta (metadata, simboluri si/sau simboluri fixate).
  */
 export async function updateFavoriteList(
   listId: string,
-  patch: Partial<Pick<FavoriteList, 'name' | 'icon' | 'color' | 'symbols'>>
+  patch: Partial<Pick<FavoriteList, 'name' | 'icon' | 'color' | 'symbols' | 'pinned'>>
 ): Promise<FavoriteList> {
   const response = await fetch(`${API_BASE_URL}/api/favorites/lists/${encodeURIComponent(listId)}`, {
     method: 'PUT',

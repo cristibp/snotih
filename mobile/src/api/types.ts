@@ -412,6 +412,7 @@ export interface FavoriteList {
   icon?: string;
   color?: string;
   symbols: string[];
+  pinned?: string[];
   createdAt: string;
   updatedAt: string;
 }
