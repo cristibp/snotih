@@ -78,7 +78,8 @@ export default function WatchlistScreen({
   onToggleKiosk: externalToggleKiosk,
 }: WatchlistScreenProps) {
   const { colors, isBlack } = useTheme();
-  const { isMobilePortrait: isMobileView, isNarrowPhone, isCompactHeight } = useDevice();
+  const { isMobilePortrait: isMobileView, isNarrowPhone, isCompactHeight, width } = useDevice();
+  const isCompactMobileBar = isNarrowPhone || width < 440;
   const [setupModalVisible, setSetupModalVisible] = useState<boolean>(false);
   const [setupInitialQuery, setSetupInitialQuery] = useState<string>('');
   const [sidebarSearch, setSidebarSearch] = useState<string>('');
@@ -313,97 +314,99 @@ export default function WatchlistScreen({
   if (isMobileView) {
     return (
       <View style={[styles.containerMobile, { backgroundColor: colors.background }]}>
-        {/* Top Control Bar for Mobile */}
-        <View style={[styles.mobileControlBar, isCompactHeight && styles.mobileControlBarCompact]}>
-          <View style={styles.mobileViewTabs}>
-            {(['detail', 'grid', 'compare'] as ViewMode[]).map((mode) => {
-              const active = viewMode === mode;
-              const label = isNarrowPhone
-                ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Blmg' : 'Comp.'
-                : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ';
-              return (
-                <TouchableOpacity
-                  key={mode}
-                  style={[
-                    styles.mobileViewTab,
-                    isNarrowPhone && styles.mobileViewTabNarrow,
-                    active && [styles.viewModeTabActive, { backgroundColor: isBlack ? '#334155' : '#FFFFFF' }],
-                  ]}
-                  onPress={() => setViewMode(mode)}
-                  activeOpacity={0.7}
-                  accessibilityLabel={mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ'}
-                >
-                  <Text
+        {/* Top Control Bar for Mobile (hidden in Kiosk mode so chart/grid gets full screen) */}
+        {!isKiosk && (
+          <View style={[styles.mobileControlBar, isCompactHeight && styles.mobileControlBarCompact]}>
+            <View style={styles.mobileViewTabs}>
+              {(['detail', 'grid', 'compare'] as ViewMode[]).map((mode) => {
+                const active = viewMode === mode;
+                const label = isCompactMobileBar
+                  ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Blmg' : 'Comp.'
+                  : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ';
+                return (
+                  <TouchableOpacity
+                    key={mode}
                     style={[
-                      styles.mobileViewTabText,
-                      isNarrowPhone && styles.mobileViewTabTextNarrow,
-                      {
-                        color: active ? colors.text : colors.textMuted,
-                        fontWeight: active ? '700' : '500',
-                      },
+                      styles.mobileViewTab,
+                      isCompactMobileBar && styles.mobileViewTabNarrow,
+                      active && [styles.viewModeTabActive, { backgroundColor: isBlack ? '#334155' : '#FFFFFF' }],
                     ]}
-                    numberOfLines={1}
+                    onPress={() => setViewMode(mode)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ'}
                   >
-                    {label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text
+                      style={[
+                        styles.mobileViewTabText,
+                        isCompactMobileBar && styles.mobileViewTabTextNarrow,
+                        {
+                          color: active ? colors.text : colors.textMuted,
+                          fontWeight: active ? '700' : '500',
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
-          <View style={[styles.mobileRightActions, isNarrowPhone && styles.mobileRightActionsNarrow]}>
-            <TouchableOpacity
-              style={[
-                styles.kioskScreenBtn,
-                isNarrowPhone && styles.kioskScreenBtnNarrow,
-                isKiosk && { backgroundColor: '#EF4444', borderColor: '#EF4444' },
-                !isKiosk && {
-                  backgroundColor: isBlack ? '#1E293B' : colors.card,
-                  borderColor: colors.cardBorder,
-                },
-              ]}
-              onPress={() => handleToggleKiosk()}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={isKiosk ? 'Ieșire din Kiosk' : 'Ecran complet Kiosk'}
-            >
-              <Text
+            <View style={[styles.mobileRightActions, isCompactMobileBar && styles.mobileRightActionsNarrow]}>
+              <TouchableOpacity
                 style={[
-                  styles.kioskScreenBtnText,
-                  { color: isKiosk ? '#FFFFFF' : colors.text },
+                  styles.kioskScreenBtn,
+                  isCompactMobileBar && styles.kioskScreenBtnNarrow,
+                  {
+                    backgroundColor: isBlack ? '#1E293B' : colors.card,
+                    borderColor: colors.cardBorder,
+                  },
                 ]}
+                onPress={() => handleToggleKiosk()}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Ecran complet Kiosk"
               >
-                {isNarrowPhone ? (isKiosk ? '✕' : '⛶') : (isKiosk ? '✕ Ieșire' : '⛶ Kiosk')}
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    styles.kioskScreenBtnText,
+                    { color: colors.text },
+                  ]}
+                >
+                  {isCompactMobileBar ? '⛶' : '⛶ Kiosk'}
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[
-                styles.setupIconBtn,
-                {
-                  backgroundColor: isBlack ? '#1E293B' : colors.card,
-                  borderColor: colors.cardBorder,
-                },
-              ]}
-              onPress={() => openSetupModal()}
-              activeOpacity={0.7}
-              accessibilityLabel="Configurare simboluri favorite"
-            >
-              <Text style={styles.setupIconText}>⚙️</Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.setupIconBtn,
+                  {
+                    backgroundColor: isBlack ? '#1E293B' : colors.card,
+                    borderColor: colors.cardBorder,
+                  },
+                ]}
+                onPress={() => openSetupModal()}
+                activeOpacity={0.7}
+                accessibilityLabel="Configurare simboluri favorite"
+              >
+                <Text style={styles.setupIconText}>⚙️</Text>
+              </TouchableOpacity>
 
-            <PollingDropdown
-              currentInterval={pollingInterval}
-              countdown={countdown}
-              isRefreshing={isRefreshing}
-              onSelectInterval={setPollingInterval}
-              onManualRefresh={manualRefresh}
-            />
+              <PollingDropdown
+                currentInterval={pollingInterval}
+                countdown={countdown}
+                isRefreshing={isRefreshing}
+                onSelectInterval={setPollingInterval}
+                onManualRefresh={manualRefresh}
+              />
+            </View>
           </View>
-        </View>
+        )}
 
         {/* In Detail Mode on Mobile: Horizontal Ticker / Chip Carousel & Submode Toggle */}
-        {viewMode === 'detail' && (
+        {!isKiosk && viewMode === 'detail' && (
           <View style={styles.mobileTickerSection}>
             <View style={styles.mobileTickerHeader}>
               <View style={styles.mobileListPickerWrap}>
@@ -708,18 +711,24 @@ export default function WatchlistScreen({
               </TouchableOpacity>
             </ScrollView>
           ) : selectedSymbol ? (
-            // Full width Chart on mobile
-            <WatchlistChart
-              symbol={selectedSymbol}
-              quote={quotes[selectedSymbol]}
-              isKiosk={isKiosk}
-              onToggleKiosk={handleToggleKiosk}
-              favorites={sortedFavorites}
-              onSelectSymbol={setSelectedSymbol}
-              countdown={countdown}
-              isRefreshing={isRefreshing}
-              onManualRefresh={manualRefresh}
-            />
+            // Full width scrollable Chart on mobile so metrics are never clipped
+            <ScrollView
+              style={styles.mobileChartScroll}
+              contentContainerStyle={styles.mobileChartScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              <WatchlistChart
+                symbol={selectedSymbol}
+                quote={quotes[selectedSymbol]}
+                isKiosk={isKiosk}
+                onToggleKiosk={handleToggleKiosk}
+                favorites={sortedFavorites}
+                onSelectSymbol={setSelectedSymbol}
+                countdown={countdown}
+                isRefreshing={isRefreshing}
+                onManualRefresh={manualRefresh}
+              />
+            </ScrollView>
           ) : (
             <View style={styles.emptyChartState}>
               <Text style={[styles.emptyChartText, { color: colors.textMuted }]}>
@@ -729,8 +738,8 @@ export default function WatchlistScreen({
           )}
         </View>
 
-        {/* Floating exit kiosk button when in kiosk mode on mobile */}
-        {isKiosk && (
+        {/* Floating exit kiosk button when standalone (App.tsx renders its own when externalToggleKiosk is provided) */}
+        {isKiosk && !externalToggleKiosk && (
           <TouchableOpacity
             style={styles.floatingKioskExitBtn}
             onPress={() => handleToggleKiosk(false)}
@@ -1374,6 +1383,7 @@ const styles = StyleSheet.create({
   },
   mobileControlBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 4,
@@ -1504,6 +1514,13 @@ const styles = StyleSheet.create({
   },
   mobileCardsContent: {
     paddingBottom: 16,
+  },
+  mobileChartScroll: {
+    flex: 1,
+  },
+  mobileChartScrollContent: {
+    flexGrow: 1,
+    paddingBottom: 8,
   },
   floatingKioskExitBtn: {
     position: 'absolute',

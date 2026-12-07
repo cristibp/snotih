@@ -131,13 +131,14 @@ export default function FavoriteListPicker({
         animationType="fade"
         onRequestClose={() => setIsDropdownOpen(false)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setIsDropdownOpen(false)}
-        >
+        <View style={styles.modalOverlay}>
           <TouchableOpacity
+            style={StyleSheet.absoluteFill}
             activeOpacity={1}
+            onPress={() => setIsDropdownOpen(false)}
+            accessibilityLabel="Închide lista de watchlist-uri"
+          />
+          <View
             style={[
               styles.dropdownModalContent,
               {
@@ -145,7 +146,6 @@ export default function FavoriteListPicker({
                 borderColor: colors.cardBorder,
               },
             ]}
-            onPress={(e) => e.stopPropagation()}
           >
             <View style={[styles.dropdownHeader, { borderBottomColor: colors.cardBorder }]}>
               <Text style={[styles.dropdownHeaderTitle, { color: colors.text }]}>
@@ -285,8 +285,8 @@ export default function FavoriteListPicker({
               <Text style={styles.createBtnIcon}>➕</Text>
               <Text style={[styles.createBtnText, { color: '#3B82F6' }]}>Creează listă nouă</Text>
             </TouchableOpacity>
-          </TouchableOpacity>
-        </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       {/* Create List Modal */}

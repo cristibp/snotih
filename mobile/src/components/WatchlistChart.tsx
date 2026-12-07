@@ -627,21 +627,19 @@ export default function WatchlistChart({
             </Text>
           </TouchableOpacity>
 
-          {onToggleKiosk && (
+          {onToggleKiosk && !isKiosk && (
             <TouchableOpacity
               style={[
                 styles.kioskBtn,
-                isKiosk
-                  ? { backgroundColor: '#EF4444', borderColor: '#EF4444' }
-                  : { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0', borderColor: colors.cardBorder },
+                { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0', borderColor: colors.cardBorder },
               ]}
-              onPress={() => onToggleKiosk(!isKiosk)}
+              onPress={() => onToggleKiosk(true)}
               activeOpacity={0.7}
               accessibilityRole="button"
-              accessibilityLabel={isKiosk ? 'Ieșire din ecran complet' : 'Ecran complet / Kiosk'}
+              accessibilityLabel="Ecran complet / Kiosk"
             >
-              <Text style={[styles.kioskBtnText, { color: isKiosk ? '#FFFFFF' : colors.text }]}>
-                {isKiosk ? '✕ Ieșire Kiosk' : '⛶ Kiosk'}
+              <Text style={[styles.kioskBtnText, { color: colors.text }]}>
+                ⛶ Kiosk
               </Text>
             </TouchableOpacity>
           )}
@@ -1335,12 +1333,12 @@ export default function WatchlistChart({
             style={[
               styles.metricItem,
               {
-                backgroundColor: isBlack ? '#1E293B' : '#F1F5F9',
-                borderColor: isBlack ? '#334155' : '#E2E8F0',
+                backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                borderColor: isBlack ? '#334155' : '#CBD5E1',
               },
             ]}
           >
-            <Text style={[styles.metricLabel, { color: isBlack ? '#94A3B8' : '#475569' }]}>Minim Zi</Text>
+            <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Minim Zi</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
               {quote?.low ? quote.low.toFixed(2) : minVal.toFixed(2)}
             </Text>
@@ -1350,12 +1348,12 @@ export default function WatchlistChart({
             style={[
               styles.metricItem,
               {
-                backgroundColor: isBlack ? '#1E293B' : '#F1F5F9',
-                borderColor: isBlack ? '#334155' : '#E2E8F0',
+                backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                borderColor: isBlack ? '#334155' : '#CBD5E1',
               },
             ]}
           >
-            <Text style={[styles.metricLabel, { color: isBlack ? '#94A3B8' : '#475569' }]}>Maxim Zi</Text>
+            <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Maxim Zi</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
               {quote?.high ? quote.high.toFixed(2) : maxVal.toFixed(2)}
             </Text>
@@ -1365,12 +1363,12 @@ export default function WatchlistChart({
             style={[
               styles.metricItem,
               {
-                backgroundColor: isBlack ? '#1E293B' : '#F1F5F9',
-                borderColor: isBlack ? '#334155' : '#E2E8F0',
+                backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                borderColor: isBlack ? '#334155' : '#CBD5E1',
               },
             ]}
           >
-            <Text style={[styles.metricLabel, { color: isBlack ? '#94A3B8' : '#475569' }]}>Deschidere</Text>
+            <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Deschidere</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
               {quote?.open ? quote.open.toFixed(2) : '-'}
             </Text>
@@ -1380,12 +1378,12 @@ export default function WatchlistChart({
             style={[
               styles.metricItem,
               {
-                backgroundColor: isBlack ? '#1E293B' : '#F1F5F9',
-                borderColor: isBlack ? '#334155' : '#E2E8F0',
+                backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                borderColor: isBlack ? '#334155' : '#CBD5E1',
               },
             ]}
           >
-            <Text style={[styles.metricLabel, { color: isBlack ? '#94A3B8' : '#475569' }]}>Închidere Prec.</Text>
+            <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Închidere Prec.</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
               {quote?.previousClose ? quote.previousClose.toFixed(2) : '-'}
             </Text>

@@ -548,3 +548,54 @@ test('All-watchlists option combines symbols from all lists and respects pinned 
 
   expect(errors).toEqual([]);
 });
+
+test('mobile 390px watchlist toolbar has no overlap, kiosk works cleanly, menu navigates, and metrics have contrast', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+
+  await page.getByTestId('bottom-tab-watchlist').click();
+  await expect(page.getByText('AAPL', { exact: true }).first()).toBeVisible();
+
+  // Toolbar tabs and kiosk button must not overlap on 390px phone
+  const detaliiBox = await page.getByRole('button', { name: 'Detalii' }).boundingBox();
+  const blmgBox = await page.getByRole('button', { name: 'Bloomberg' }).boundingBox();
+  const compBox = await page.getByRole('button', { name: 'Comparativ' }).boundingBox();
+  const kioskBox = await page.getByRole('button', { name: 'Ecran complet Kiosk' }).boundingBox();
+  expect(detaliiBox && blmgBox && compBox && kioskBox).toBeTruthy();
+  expect(detaliiBox.x + detaliiBox.width).toBeLessThanOrEqual(blmgBox.x + 1);
+  expect(blmgBox.x + blmgBox.width).toBeLessThanOrEqual(compBox.x + 1);
+  expect(compBox.x + compBox.width).toBeLessThanOrEqual(kioskBox.x + 1);
+
+  // Comparativ tab must be clickable
+  await page.getByRole('button', { name: 'Comparativ' }).click();
+  await page.getByRole('button', { name: 'Detalii' }).click();
+
+  // Bottom stock metrics (Minim Zi, Maxim Zi, Deschidere) must be visible and readable
+  const minimZi = page.getByText('Minim Zi', { exact: true });
+  await minimZi.scrollIntoViewIfNeeded();
+  await expect(minimZi).toBeVisible();
+  const minimColor = await minimZi.evaluate(el => getComputedStyle(el).color);
+  expect(minimColor).not.toBe('rgb(255, 255, 255)');
+
+  // Kiosk mode hides mobile toolbars and shows a single exit button
+  await page.getByRole('button', { name: 'Ecran complet Kiosk' }).click();
+  const exitButtons = page.getByRole('button', { name: 'Ieșire din mod Kiosk' });
+  await expect(exitButtons).toHaveCount(1);
+  await expect(page.getByTestId('mobile-menu-btn')).toBeHidden();
+  await exitButtons.click();
+  await expect(page.getByTestId('mobile-menu-btn')).toBeVisible();
+
+  // Menu button navigates from Watchlist to Alerte and Curs
+  await page.getByTestId('mobile-menu-btn').click();
+  await page.getByText('Alerte', { exact: true }).last().click();
+  await expect(page.getByText('Monitorizare Alerte')).toBeVisible();
+
+  await page.getByTestId('mobile-menu-btn').click();
+  await page.getByText('Curs', { exact: true }).last().click();
+  await expect(page.getByTestId('bottom-tab-rates')).toContainText('Curs');
+
+  expect(errors).toEqual([]);
+});

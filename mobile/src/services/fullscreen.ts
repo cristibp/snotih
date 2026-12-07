@@ -46,7 +46,14 @@ const IOS_KIOSK_CLASS = 'snotih-ios-kiosk';
 /** Inject a <style> block once for the iOS kiosk overlay. */
 let _iosStyleInjected = false;
 function ensureIOSKioskStyles(): void {
-  if (_iosStyleInjected || typeof document === 'undefined') return;
+  if (
+    _iosStyleInjected ||
+    typeof document === 'undefined' ||
+    typeof document.createElement !== 'function' ||
+    !document.head
+  ) {
+    return;
+  }
   _iosStyleInjected = true;
   const style = document.createElement('style');
   style.textContent = `
@@ -90,17 +97,19 @@ function activateIOSKiosk(): void {
   if (_iosKioskActive || typeof document === 'undefined') return;
   ensureIOSKioskStyles();
   _iosKioskActive = true;
-  document.documentElement.classList.add(IOS_KIOSK_CLASS);
+  document.documentElement?.classList?.add(IOS_KIOSK_CLASS);
   // Scroll to hide Safari address bar on iPad Mini 2 / older iOS
-  window.scrollTo(0, 1);
-  setTimeout(() => window.scrollTo(0, 0), 50);
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo(0, 1);
+    setTimeout(() => window.scrollTo(0, 0), 50);
+  }
   _iosListeners.forEach((cb) => cb(true));
 }
 
 function deactivateIOSKiosk(): void {
   if (!_iosKioskActive || typeof document === 'undefined') return;
   _iosKioskActive = false;
-  document.documentElement.classList.remove(IOS_KIOSK_CLASS);
+  document.documentElement?.classList?.remove(IOS_KIOSK_CLASS);
   _iosListeners.forEach((cb) => cb(false));
 }
 

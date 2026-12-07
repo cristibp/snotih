@@ -194,6 +194,7 @@ function MainApp() {
                     style={[styles.mobileActiveBadge, { backgroundColor: colors.segmentActive }]}
                     onPress={() => setNavModalOpen(true)}
                     activeOpacity={0.7}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     accessibilityRole="button"
                     accessibilityLabel="Deschide meniul de secțiuni"
                   >
@@ -226,6 +227,7 @@ function MainApp() {
                     ]}
                     onPress={() => setNavModalOpen(true)}
                     activeOpacity={0.7}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                     accessibilityRole="button"
                     accessibilityLabel="Meniu aplicație și cont"
                   >
@@ -455,9 +457,11 @@ function MainApp() {
           {/* ── FLOATING EXIT KIOSK BUTTON (Always visible in Kiosk Mode) ── */}
           {isKioskMode && (
             <TouchableOpacity
+              testID="floating-exit-kiosk-btn"
               style={styles.floatingExitKiosk}
               onPress={() => handleToggleKiosk(false)}
               activeOpacity={0.8}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
               accessibilityLabel="Ieșire din mod Kiosk"
             >
@@ -472,13 +476,14 @@ function MainApp() {
             animationType="fade"
             onRequestClose={() => setNavModalOpen(false)}
           >
-            <TouchableOpacity
-              style={styles.navModalOverlay}
-              activeOpacity={1}
-              onPress={() => setNavModalOpen(false)}
-            >
+            <View style={styles.navModalOverlay}>
               <TouchableOpacity
+                style={StyleSheet.absoluteFill}
                 activeOpacity={1}
+                onPress={() => setNavModalOpen(false)}
+                accessibilityLabel="Închide meniul"
+              />
+              <View
                 style={[
                   styles.navModalContent,
                   {
@@ -486,7 +491,6 @@ function MainApp() {
                     borderColor: colors.cardBorder,
                   },
                 ]}
-                onPress={(e) => e.stopPropagation()}
               >
                 <View style={[styles.navModalHeader, { borderBottomColor: colors.cardBorder }]}>
                   <Text style={[styles.navModalTitle, { color: colors.text }]}>Secțiuni Aplicație</Text>
@@ -616,8 +620,8 @@ function MainApp() {
                     </TouchableOpacity>
                   </View>
                 </View>
-              </TouchableOpacity>
-            </TouchableOpacity>
+              </View>
+            </View>
           </Modal>
         </>
       )}
@@ -698,6 +702,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderBottomWidth: 1,
+    zIndex: 50,
   },
   mobileHeaderLeft: {
     flex: 1,
@@ -728,9 +733,9 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   mobileHeaderIconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 9,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
