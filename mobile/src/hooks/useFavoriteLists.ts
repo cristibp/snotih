@@ -10,7 +10,7 @@ import {
   setDefaultFavoriteList,
 } from '../api/client';
 import { FavoriteList, FavoriteListsFile } from '../api/types';
-import { ALL_LISTS_ID, getCombinedListSymbols } from '../services/bloombergSort';
+import { ALL_LISTS_ID, PINNED_LIST_ID, getCombinedListSymbols } from '../services/bloombergSort';
 
 const ACTIVE_LIST_KEY = '@watchlist_active_list_id';
 const CACHED_LISTS_KEY = '@watchlist_cached_lists';
@@ -23,6 +23,7 @@ export interface UseFavoriteListsReturn {
   activeListId: string;
   defaultListId: string;
   isAllListsActive: boolean;
+  isPinnedListActive: boolean;
   allSymbolsUnion: string[];
 
   // List CRUD
@@ -57,7 +58,9 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
 
   // ─── Active list derived from state ───
   const isAllListsActive = activeListId === ALL_LISTS_ID;
-  const activeList = isAllListsActive
+  const isPinnedListActive = activeListId === PINNED_LIST_ID;
+  const isVirtualListActive = isAllListsActive || isPinnedListActive;
+  const activeList = isVirtualListActive
     ? null
     : allLists.find((l) => l.id === activeListId) || allLists[0] || null;
   const allSymbolsUnion = useMemo(() => getCombinedListSymbols(allLists), [allLists]);
@@ -168,8 +171,8 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
       if (isMounted && data) {
         // 4. Restore active list or fall back to default
         const resolvedId =
-          savedActiveId === ALL_LISTS_ID && data.lists.length > 0
-            ? ALL_LISTS_ID
+          (savedActiveId === ALL_LISTS_ID || savedActiveId === PINNED_LIST_ID) && data.lists.length > 0
+            ? savedActiveId
             : (savedActiveId && data.lists.some((l) => l.id === savedActiveId))
               ? savedActiveId
               : data.defaultListId || (data.lists[0]?.id ?? '');
@@ -313,7 +316,7 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
       );
       if (cleaned.length === 0) return;
 
-      const targets = isAllListsActive
+      const targets = isVirtualListActive
         ? allLists.filter((list) =>
             cleaned.some((sym) => (list.symbols || []).includes(sym))
           )
@@ -339,7 +342,7 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
         setIsSaving(false);
       }
     },
-    [activeList, allLists, isAllListsActive, applyUpdatedList]
+    [activeList, allLists, isVirtualListActive, applyUpdatedList]
   );
 
   // ─── Replace entire symbols list ───
@@ -369,9 +372,14 @@ export function useFavoriteLists(): UseFavoriteListsReturn {
   return {
     allLists,
     activeList,
-    activeListId: isAllListsActive ? ALL_LISTS_ID : (activeList?.id || activeListId),
+    activeListId: isAllListsActive
+      ? ALL_LISTS_ID
+      : isPinnedListActive
+        ? PINNED_LIST_ID
+        : (activeList?.id || activeListId),
     defaultListId,
     isAllListsActive,
+    isPinnedListActive,
     allSymbolsUnion,
     createList,
     updateListMeta,

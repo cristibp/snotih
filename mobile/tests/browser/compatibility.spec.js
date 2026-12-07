@@ -549,6 +549,37 @@ test('All-watchlists option combines symbols from all lists and respects pinned 
   expect(errors).toEqual([]);
 });
 
+test('Pinned-watchlists option shows only pinned symbols from all watchlists', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+  await page.addInitScript(() => {
+    localStorage.setItem('@watchlist_bloomberg_pinned', JSON.stringify({
+      'test-list': ['NVDA'],
+      'reserve-list': ['AAPL'],
+    }));
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+
+  await page.getByTestId('favorite-list-picker-btn').click();
+  const pinnedOption = page.getByTestId('favorite-list-option-pinned');
+  await expect(pinnedOption).toBeVisible();
+  await expect(pinnedOption).toContainText('2 simboluri');
+  await pinnedOption.click();
+
+  await expect(page.getByTestId('favorite-list-picker-btn')).toContainText('Fixate');
+  await expect(page.getByTestId('favorite-list-picker-btn')).toContainText('(2)');
+
+  await expect(page.getByTestId('favorite-card-NVDA')).toBeVisible();
+  await expect(page.getByTestId('favorite-card-AAPL')).toBeVisible();
+  await expect(page.getByTestId('favorite-card-MSFT')).toHaveCount(0);
+  await expect(page.getByTestId('favorite-card-SPY')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
 test('mobile 390px watchlist toolbar has no overlap, kiosk works cleanly, menu navigates, and metrics have contrast', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

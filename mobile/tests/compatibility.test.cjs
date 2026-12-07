@@ -32,8 +32,10 @@ const {
 } = load('src/services/chartMeasure.ts');
 const {
   ALL_LISTS_ID,
+  PINNED_LIST_ID,
   getBloombergSortDisplay,
   getCombinedListSymbols,
+  getCombinedPinnedSymbols,
   getEffectivePinnedSymbols,
   isValidBloombergSortMode,
   NEXT_BLOOMBERG_SORT_MODE,
@@ -256,6 +258,27 @@ test('All-watchlists helpers combine unique symbols and aggregate pinned symbols
   const afterUnpinNvda = toggleEffectivePin(afterPinAapl, ALL_LISTS_ID, 'NVDA', lists);
   assert.equal(afterUnpinNvda['list-1'].includes('NVDA'), false);
   assert.equal(afterUnpinNvda['list-2'].includes('NVDA'), false);
+});
+
+test('Pinned-watchlists helpers collect unique pinned symbols present in lists and support unpinning', () => {
+  const lists = [
+    { id: 'list-1', name: 'Tech', symbols: ['AAPL', 'MSFT', 'NVDA'] },
+    { id: 'list-2', name: 'ETF', symbols: ['SPY', 'QQQ'] },
+  ];
+  const pinnedByList = {
+    'list-1': ['NVDA', 'REMOVED'],
+    'list-2': ['QQQ'],
+  };
+
+  assert.deepEqual(Array.from(getCombinedPinnedSymbols(pinnedByList, lists)), ['NVDA', 'QQQ']);
+  assert.deepEqual(Array.from(getEffectivePinnedSymbols(PINNED_LIST_ID, pinnedByList, lists)), [
+    'NVDA',
+    'REMOVED',
+    'QQQ',
+  ]);
+
+  const afterUnpin = toggleEffectivePin(pinnedByList, PINNED_LIST_ID, 'NVDA', lists);
+  assert.deepEqual(Array.from(getCombinedPinnedSymbols(afterUnpin, lists)), ['QQQ']);
 });
 
 test('Period-aware Bloomberg lowest summary and sorting respect 1D and 5Y timeframes', () => {

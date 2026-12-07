@@ -4,6 +4,7 @@ import { get52WeekSummary, getPeriodRangeSummary } from './bloomberg52Week';
 export type BloombergSortMode = 'neutral' | 'gainers' | 'losers' | 'near52Low' | 'rsi';
 
 export const ALL_LISTS_ID = '__all__';
+export const PINNED_LIST_ID = '__pinned__';
 
 export interface BloombergSortPeriodContext {
   periodLabel?: string;
@@ -117,7 +118,21 @@ export function getCombinedListSymbols(allLists: FavoriteList[]): string[] {
 }
 
 /**
- * Resolves pinned symbols for an individual list or, when ALL_LISTS_ID is active,
+ * Collects unique pinned symbols across all watchlists (only symbols present in at least one list).
+ */
+export function getCombinedPinnedSymbols(
+  pinnedByList: Record<string, string[]>,
+  allLists: FavoriteList[]
+): string[] {
+  const allSymbolsSet = new Set(getCombinedListSymbols(allLists));
+  if (allSymbolsSet.size === 0) return [];
+  return getEffectivePinnedSymbols(ALL_LISTS_ID, pinnedByList, allLists).filter((sym) =>
+    allSymbolsSet.has(sym)
+  );
+}
+
+/**
+ * Resolves pinned symbols for an individual list or, when ALL_LISTS_ID / PINNED_LIST_ID is active,
  * aggregates pinned symbols from every individual watchlist.
  */
 export function getEffectivePinnedSymbols(
@@ -125,7 +140,7 @@ export function getEffectivePinnedSymbols(
   pinnedByList: Record<string, string[]>,
   allLists?: FavoriteList[]
 ): string[] {
-  if (listKey !== ALL_LISTS_ID) {
+  if (listKey !== ALL_LISTS_ID && listKey !== PINNED_LIST_ID) {
     return pinnedByList[listKey] || [];
   }
   const seen = new Set<string>();
@@ -150,7 +165,7 @@ export function getEffectivePinnedSymbols(
 }
 
 /**
- * Toggles a symbol's pinned state for an individual list or across all lists when ALL_LISTS_ID is active.
+ * Toggles a symbol's pinned state for an individual list or across all lists when ALL_LISTS_ID / PINNED_LIST_ID is active.
  */
 export function toggleEffectivePin(
   prev: Record<string, string[]>,
@@ -158,7 +173,7 @@ export function toggleEffectivePin(
   symbol: string,
   allLists?: FavoriteList[]
 ): Record<string, string[]> {
-  if (listKey !== ALL_LISTS_ID) {
+  if (listKey !== ALL_LISTS_ID && listKey !== PINNED_LIST_ID) {
     const current = prev[listKey] || [];
     const nextForList = current.includes(symbol)
       ? current.filter((s) => s !== symbol)

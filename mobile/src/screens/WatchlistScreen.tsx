@@ -9,9 +9,11 @@ import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import AsyncStorage, { readStoredValue } from '../services/storage';
 import {
   ALL_LISTS_ID,
+  PINNED_LIST_ID,
   BloombergSortMode,
   BloombergSortPeriodContext,
   getBloombergSortDisplay,
+  getCombinedPinnedSymbols,
   getEffectivePinnedSymbols,
   isValidBloombergSortMode,
   NEXT_BLOOMBERG_SORT_MODE,
@@ -151,6 +153,7 @@ export default function WatchlistScreen({
     activeListId,
     defaultListId,
     isAllListsActive,
+    isPinnedListActive,
     allSymbolsUnion,
     createList,
     updateListMeta,
@@ -165,7 +168,15 @@ export default function WatchlistScreen({
   } = useFavoriteLists();
 
   // ─── Watchlist Polling (using external favorites from GitHub lists) ───
-  const activeSymbols = isAllListsActive ? allSymbolsUnion : (activeList?.symbols || []);
+  const allPinnedSymbols = useMemo(
+    () => getCombinedPinnedSymbols(pinnedByList, allLists),
+    [pinnedByList, allLists]
+  );
+  const activeSymbols = isAllListsActive
+    ? allSymbolsUnion
+    : isPinnedListActive
+      ? allPinnedSymbols
+      : (activeList?.symbols || []);
   const {
     pollingInterval,
     setPollingInterval,
@@ -192,7 +203,11 @@ export default function WatchlistScreen({
   };
 
   const trimmedSidebarSearch = sidebarSearch.trim().toUpperCase();
-  const effectiveListKey = isAllListsActive ? ALL_LISTS_ID : (activeList?.id || activeListId || 'default');
+  const effectiveListKey = isAllListsActive
+    ? ALL_LISTS_ID
+    : isPinnedListActive
+      ? PINNED_LIST_ID
+      : (activeList?.id || activeListId || 'default');
 
   const cycleSortMode = useCallback(() => {
     hasUserSelectedSortRef.current = true;
@@ -224,7 +239,7 @@ export default function WatchlistScreen({
       setPinnedByList((prev) => {
         let changed = false;
         const next: Record<string, string[]> = { ...prev };
-        const keysToUpdate = isAllListsActive ? Object.keys(next) : [effectiveListKey];
+        const keysToUpdate = (isAllListsActive || isPinnedListActive) ? Object.keys(next) : [effectiveListKey];
         for (const key of keysToUpdate) {
           if (next[key]?.includes(symbol)) {
             next[key] = next[key].filter((s) => s !== symbol);
@@ -238,7 +253,7 @@ export default function WatchlistScreen({
         return next;
       });
     },
-    [effectiveListKey, isAllListsActive]
+    [effectiveListKey, isAllListsActive, isPinnedListActive]
   );
 
   const pinnedSymbols = useMemo(
@@ -264,13 +279,14 @@ export default function WatchlistScreen({
     [sortMode, bloombergPeriodContext?.periodLabel]
   );
 
-  const setupTargetListId = isAllListsActive
+  const isVirtualListActive = isAllListsActive || isPinnedListActive;
+  const setupTargetListId = isVirtualListActive
     ? (defaultListId || allLists[0]?.id || '')
     : activeListId;
   const setupTargetFavorites = useMemo(() => {
-    if (!isAllListsActive) return favorites;
+    if (!isVirtualListActive) return favorites;
     return allLists.find((l) => l.id === setupTargetListId)?.symbols || [];
-  }, [isAllListsActive, favorites, allLists, setupTargetListId]);
+  }, [isVirtualListActive, favorites, allLists, setupTargetListId]);
 
   const filteredFavorites = useMemo(() => {
     if (!trimmedSidebarSearch) return sortedFavorites;
@@ -414,6 +430,7 @@ export default function WatchlistScreen({
                   allLists={allLists}
                   activeListId={activeListId}
                   defaultListId={defaultListId}
+                  pinnedCount={allPinnedSymbols.length}
                   isSaving={listsSaving}
                   onSwitchList={switchList}
                   onCreateList={createList}
@@ -790,6 +807,7 @@ export default function WatchlistScreen({
                 allLists={allLists}
                 activeListId={activeListId}
                 defaultListId={defaultListId}
+                pinnedCount={allPinnedSymbols.length}
                 isSaving={listsSaving}
                 onSwitchList={switchList}
                 onCreateList={createList}

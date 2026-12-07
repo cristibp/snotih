@@ -8,13 +8,14 @@ import {
 } from 'react-native';
 import { TouchableOpacity, View, ScrollView } from '../compat/layout';
 import { FavoriteList } from '../api/types';
-import { ALL_LISTS_ID, getCombinedListSymbols } from '../services/bloombergSort';
+import { ALL_LISTS_ID, PINNED_LIST_ID, getCombinedListSymbols } from '../services/bloombergSort';
 import { useTheme } from '../theme/ThemeContext';
 
 interface FavoriteListPickerProps {
   allLists: FavoriteList[];
   activeListId: string;
   defaultListId: string;
+  pinnedCount?: number;
   isSaving: boolean;
   onSwitchList: (listId: string) => void;
   onCreateList: (name: string, symbols?: string[], icon?: string, color?: string) => Promise<void>;
@@ -30,6 +31,7 @@ export default function FavoriteListPicker({
   allLists,
   activeListId,
   defaultListId,
+  pinnedCount = 0,
   isSaving,
   onSwitchList,
   onCreateList,
@@ -47,7 +49,10 @@ export default function FavoriteListPicker({
   const [newListColor, setNewListColor] = useState('#3B82F6');
 
   const isAllListsActive = activeListId === ALL_LISTS_ID;
-  const activeList = isAllListsActive ? null : allLists.find((l) => l.id === activeListId);
+  const isPinnedListActive = activeListId === PINNED_LIST_ID;
+  const activeList = (isAllListsActive || isPinnedListActive)
+    ? null
+    : allLists.find((l) => l.id === activeListId);
   const allSymbolsCount = useMemo(() => getCombinedListSymbols(allLists).length, [allLists]);
 
   const handleCreateList = async () => {
@@ -105,18 +110,24 @@ export default function FavoriteListPicker({
           styles.activePill,
           {
             backgroundColor: isBlack ? '#1E293B' : colors.card,
-            borderColor: isAllListsActive ? '#3B82F6' : (activeList?.color || colors.cardBorder),
+            borderColor: isAllListsActive
+              ? '#3B82F6'
+              : isPinnedListActive
+                ? '#F59E0B'
+                : (activeList?.color || colors.cardBorder),
           },
         ]}
         onPress={() => setIsDropdownOpen(!isDropdownOpen)}
         activeOpacity={0.7}
       >
-        <Text style={styles.activeIcon}>{isAllListsActive ? '🌐' : (activeList?.icon || '⭐')}</Text>
+        <Text style={styles.activeIcon}>
+          {isAllListsActive ? '🌐' : isPinnedListActive ? '📌' : (activeList?.icon || '⭐')}
+        </Text>
         <Text style={[styles.activeName, { color: colors.text }]} numberOfLines={1}>
-          {isAllListsActive ? 'Toate' : (activeList?.name || 'Favorite')}
+          {isAllListsActive ? 'Toate' : isPinnedListActive ? 'Fixate' : (activeList?.name || 'Favorite')}
         </Text>
         <Text style={[styles.activeCount, { color: colors.textMuted }]}>
-          ({isAllListsActive ? allSymbolsCount : (activeList?.symbols.length || 0)})
+          ({isAllListsActive ? allSymbolsCount : isPinnedListActive ? pinnedCount : (activeList?.symbols.length || 0)})
         </Text>
         <Text style={[styles.chevron, { color: colors.textMuted }]}>
           {isDropdownOpen ? '▲' : '▼'}
@@ -162,35 +173,66 @@ export default function FavoriteListPicker({
 
             <ScrollView style={styles.dropdownScroll} nestedScrollEnabled>
               {allLists.length > 0 && (
-                <TouchableOpacity
-                  testID="favorite-list-option-all"
-                  style={[
-                    styles.dropdownItem,
-                    isAllListsActive && {
-                      backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
-                    },
-                    { borderBottomColor: colors.cardBorder },
-                  ]}
-                  onPress={() => {
-                    onSwitchList(ALL_LISTS_ID);
-                    setIsDropdownOpen(false);
-                  }}
-                  activeOpacity={0.7}
-                >
-                  <View style={styles.dropdownItemLeft}>
-                    <Text style={styles.dropdownItemIcon}>🌐</Text>
-                    <View>
-                      <View style={styles.dropdownItemNameRow}>
-                        <Text style={[styles.dropdownItemName, { color: colors.text }]} numberOfLines={1}>
-                          Toate watchlist-urile
+                <>
+                  <TouchableOpacity
+                    testID="favorite-list-option-all"
+                    style={[
+                      styles.dropdownItem,
+                      isAllListsActive && {
+                        backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                      },
+                      { borderBottomColor: colors.cardBorder },
+                    ]}
+                    onPress={() => {
+                      onSwitchList(ALL_LISTS_ID);
+                      setIsDropdownOpen(false);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.dropdownItemLeft}>
+                      <Text style={styles.dropdownItemIcon}>🌐</Text>
+                      <View>
+                        <View style={styles.dropdownItemNameRow}>
+                          <Text style={[styles.dropdownItemName, { color: colors.text }]} numberOfLines={1}>
+                            Toate watchlist-urile
+                          </Text>
+                        </View>
+                        <Text style={[styles.dropdownItemCount, { color: colors.textMuted }]}>
+                          {allSymbolsCount} simboluri · {allLists.length} liste
                         </Text>
                       </View>
-                      <Text style={[styles.dropdownItemCount, { color: colors.textMuted }]}>
-                        {allSymbolsCount} simboluri · {allLists.length} liste
-                      </Text>
                     </View>
-                  </View>
-                </TouchableOpacity>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    testID="favorite-list-option-pinned"
+                    style={[
+                      styles.dropdownItem,
+                      isPinnedListActive && {
+                        backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                      },
+                      { borderBottomColor: colors.cardBorder },
+                    ]}
+                    onPress={() => {
+                      onSwitchList(PINNED_LIST_ID);
+                      setIsDropdownOpen(false);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.dropdownItemLeft}>
+                      <Text style={styles.dropdownItemIcon}>📌</Text>
+                      <View>
+                        <View style={styles.dropdownItemNameRow}>
+                          <Text style={[styles.dropdownItemName, { color: colors.text }]} numberOfLines={1}>
+                            Simboluri fixate
+                          </Text>
+                        </View>
+                        <Text style={[styles.dropdownItemCount, { color: colors.textMuted }]}>
+                          {pinnedCount} simboluri · toate listele
+                        </Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                </>
               )}
               {allLists.map((list) => (
                 <TouchableOpacity
