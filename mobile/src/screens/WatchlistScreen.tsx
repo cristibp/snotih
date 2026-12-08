@@ -762,6 +762,8 @@ export default function WatchlistScreen({
               <WatchlistChart
                 symbol={selectedSymbol}
                 quote={quotes[selectedSymbol]}
+                isPinned={pinnedSymbols.includes(selectedSymbol)}
+                onTogglePin={handleTogglePin}
                 isKiosk={isKiosk}
                 onToggleKiosk={handleToggleKiosk}
                 favorites={sortedFavorites}
@@ -1158,6 +1160,8 @@ export default function WatchlistScreen({
             <WatchlistChart
               symbol={selectedSymbol}
               quote={quotes[selectedSymbol]}
+              isPinned={pinnedSymbols.includes(selectedSymbol)}
+              onTogglePin={handleTogglePin}
               isKiosk={isKiosk}
               onToggleKiosk={handleToggleKiosk}
               favorites={sortedFavorites}

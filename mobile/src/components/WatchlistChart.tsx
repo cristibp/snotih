@@ -27,6 +27,8 @@ import WatchlistVolumeMetrics, { formatVolume } from './WatchlistVolumeMetrics';
 interface WatchlistChartProps {
   symbol: string;
   quote?: MarketQuote;
+  isPinned?: boolean;
+  onTogglePin?: (symbol: string) => void;
   isKiosk?: boolean;
   onToggleKiosk?: (enable?: boolean) => void;
   favorites?: string[];
@@ -48,6 +50,8 @@ const TIMEFRAMES = [
 export default function WatchlistChart({
   symbol,
   quote,
+  isPinned = false,
+  onTogglePin,
   isKiosk = false,
   onToggleKiosk,
   favorites,
@@ -554,6 +558,32 @@ export default function WatchlistChart({
 
         {/* Timeframe selector tabs & Kiosk Button */}
         <View style={styles.headerRightArea}>
+          {onTogglePin && (
+            <TouchableOpacity
+              testID="watchlist-detail-pin-toggle"
+              style={[
+                styles.kioskBtn,
+                isPinned
+                  ? {
+                      backgroundColor: 'rgba(59, 130, 246, 0.22)',
+                      borderColor: '#3B82F6',
+                    }
+                  : {
+                      backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                      borderColor: colors.cardBorder,
+                    },
+              ]}
+              onPress={() => onTogglePin(symbol)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={isPinned ? `Anulează fixarea ${symbol}` : `Fixează ${symbol} la început`}
+            >
+              <Text style={[styles.kioskBtnText, { opacity: isPinned ? 1 : 0.55 }]}>
+                📌
+              </Text>
+            </TouchableOpacity>
+          )}
+
           <View style={[styles.tfSelector, { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0' }]}>
             {TIMEFRAMES.map((tf) => {
               const isSelected = selectedTf === tf.label;

@@ -686,3 +686,78 @@ test('mobile 390px watchlist toolbar has no overlap, kiosk works cleanly, menu n
 
   expect(errors).toEqual([]);
 });
+
+test('Detalii view shows pin button near 1D and toggles/persists symbol pin state', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+
+  const putPayloads = [];
+  const baseDate = '2026-04-06T00:00:00.000Z';
+  let serverLists = [{
+    id: 'test-list',
+    name: 'Compatibility',
+    symbols: ['AAPL', 'MSFT', 'NVDA', 'SPY'],
+    pinned: ['NVDA'],
+    createdAt: baseDate,
+    updatedAt: baseDate,
+    color: '#3B82F6',
+    icon: '📊',
+  }];
+
+  await page.route('**/api/favorites/lists**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'PUT' && url.pathname === '/api/favorites/lists/test-list') {
+      const payload = req.postDataJSON();
+      putPayloads.push(payload);
+      serverLists = serverLists.map((l) => (l.id === 'test-list' ? { ...l, ...payload } : l));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(serverLists[0]),
+      });
+    }
+    if (req.method() === 'GET' && url.pathname === '/api/favorites/lists') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ version: 1, defaultListId: 'test-list', lists: serverLists }),
+      });
+    }
+    return route.fallback();
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+  // Default desktop view is Bloomberg; switch to Detalii
+  await page.getByText('Detalii', { exact: true }).click();
+
+  // First sorted symbol is NVDA (already pinned); click AAPL in the sidebar to test pinning an unpinned symbol
+  await page.getByText('AAPL', { exact: true }).first().click();
+
+  const pinBtn = page.getByTestId('watchlist-detail-pin-toggle');
+  await expect(pinBtn).toBeVisible();
+  await expect(pinBtn).toHaveAttribute('aria-label', 'Fixează AAPL la început');
+
+  // Pin button should appear immediately to the left of the 1D timeframe button
+  const tf1dBox = await page.getByText('1D', { exact: true }).boundingBox();
+  const pinBox = await pinBtn.boundingBox();
+  expect(tf1dBox && pinBox).toBeTruthy();
+  expect(pinBox.x + pinBox.width).toBeLessThanOrEqual(tf1dBox.x + 2);
+  expect(Math.abs(pinBox.y - tf1dBox.y)).toBeLessThan(20);
+
+  await pinBtn.click();
+  await expect.poll(() => putPayloads.length).toBe(1);
+  expect(putPayloads[0]).toEqual({ pinned: ['NVDA', 'AAPL'] });
+  await expect(pinBtn).toHaveAttribute('aria-label', 'Anulează fixarea AAPL');
+
+  // Clicking again unpins AAPL
+  await pinBtn.click();
+  await expect.poll(() => putPayloads.length).toBe(2);
+  expect(putPayloads[1]).toEqual({ pinned: ['NVDA'] });
+  await expect(pinBtn).toHaveAttribute('aria-label', 'Fixează AAPL la început');
+
+  expect(errors).toEqual([]);
+});
