@@ -480,9 +480,27 @@ export default function WatchlistChart({
         const ratio = (eventTs - firstTs) / (lastTs - firstTs);
         const x = paddingLeft + ratio * plotWidth;
 
-        return { ...event, x };
+        // For dividend events, compute percentage relative to the stock price on that date
+        let dividendPct: number | null = null;
+        if (event.type === 'dividend' && typeof event.amount === 'number' && event.amount > 0) {
+          let closestPt = points[0];
+          let minDiff = Math.abs(points[0].candle.timestamp - eventTs);
+          for (let j = 1; j < points.length; j++) {
+            const diff = Math.abs(points[j].candle.timestamp - eventTs);
+            if (diff < minDiff) {
+              minDiff = diff;
+              closestPt = points[j];
+            }
+          }
+          const refPrice = closestPt.candle.close;
+          if (refPrice > 0) {
+            dividendPct = (event.amount / refPrice) * 100;
+          }
+        }
+
+        return { ...event, x, dividendPct };
       })
-      .filter(Boolean) as (MarketEvent & { x: number })[];
+      .filter(Boolean) as (MarketEvent & { x: number; dividendPct: number | null })[];
   }, [marketEvents, points, selectedTf, paddingLeft, plotWidth]);
 
   return (
@@ -868,7 +886,11 @@ export default function WatchlistChart({
               const lineColor = isDividend ? '#F59E0B' : '#8B5CF6'; // amber for dividends, purple for earnings
               const bgColor = isDividend ? '#78350F' : '#4C1D95';
               const shortDate = event.date.slice(5); // MM-DD
-              const labelText = `${shortDate} ${event.label}`;
+              const pctSuffix =
+                isDividend && event.dividendPct !== null
+                  ? ` (${event.dividendPct.toFixed(2)}%)`
+                  : '';
+              const labelText = `${shortDate} ${event.label}${pctSuffix}`;
               const badgeWidth = Math.max(58, labelText.length * 5.2 + 10);
               const badgeX = Math.max(
                 paddingLeft,

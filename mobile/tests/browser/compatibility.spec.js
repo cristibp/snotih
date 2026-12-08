@@ -598,7 +598,7 @@ test('Pinned symbols load from lists.json and persist via PUT /api/favorites/lis
     icon: '📊',
   }];
 
-  await page.route('**/api/favorites/lists*', async (route) => {
+  await page.route('**/api/favorites/lists**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() === 'PUT' && url.pathname === '/api/favorites/lists/test-list') {
@@ -626,12 +626,12 @@ test('Pinned symbols load from lists.json and persist via PUT /api/favorites/lis
   await page.getByText('📊 Watchlist', { exact: true }).click();
   await page.getByRole('button', { name: 'Comuta afisare multi-grafic favorite stil Bloomberg' }).click();
 
-  await expect(page.getByRole('button', { name: 'Anulează fixarea NVDA' })).toBeVisible();
-  await page.getByRole('button', { name: 'Fixează MSFT la început' }).click();
+  await expect(page.getByTestId('bloomberg-tile-NVDA').getByRole('button', { name: 'Anulează fixarea NVDA' })).toBeVisible();
+  await page.getByTestId('bloomberg-tile-MSFT').getByRole('button', { name: 'Fixează MSFT la început' }).click();
 
   await expect.poll(() => putPayloads.length).toBe(1);
   expect(putPayloads[0]).toEqual({ pinned: ['NVDA', 'MSFT'] });
-  await expect(page.getByRole('button', { name: 'Anulează fixarea MSFT' })).toBeVisible();
+  await expect(page.getByTestId('bloomberg-tile-MSFT').getByRole('button', { name: 'Anulează fixarea MSFT' })).toBeVisible();
 
   expect(errors).toEqual([]);
 });
