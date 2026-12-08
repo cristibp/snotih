@@ -26,6 +26,7 @@ import FavoritesBloombergGrid from '../components/FavoritesBloombergGrid';
 import FavoritesComparisonChart from '../components/FavoritesComparisonChart';
 import FavoritesSetupModal from '../components/FavoritesSetupModal';
 import CompositeScoreModal from '../components/CompositeScoreModal';
+import ConfirmRemoveSymbolModal from '../components/ConfirmRemoveSymbolModal';
 import PollingDropdown from '../components/PollingDropdown';
 import WatchlistChart from '../components/WatchlistChart';
 import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
@@ -91,6 +92,9 @@ export default function WatchlistScreen({
   const [internalKioskMode, setInternalKioskMode] = useState<boolean>(false);
   const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
   const [localPinnedByList, setLocalPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
+  const [confirmRemoveSymbol, setConfirmRemoveSymbol] = useState<string | null>(null);
+  const [isRemovingSymbol, setIsRemovingSymbol] = useState<boolean>(false);
+  const [removeSymbolError, setRemoveSymbolError] = useState<string | null>(null);
   const [bloombergPeriodContext, setBloombergPeriodContext] = useState<BloombergSortPeriodContext | null>(() => ({
     periodLabel: readInitialTimeframe(),
   }));
@@ -280,6 +284,27 @@ export default function WatchlistScreen({
     },
     [pinnedByList, effectiveListKey, isAllListsActive, isPinnedListActive, allLists, setPinnedForLists]
   );
+
+  const handleRequestRemoveSymbol = useCallback((symbol: string) => {
+    setRemoveSymbolError(null);
+    setConfirmRemoveSymbol(symbol);
+  }, []);
+
+  const handleConfirmRemoveSymbol = useCallback(async () => {
+    if (!confirmRemoveSymbol || isRemovingSymbol) return;
+    const target = confirmRemoveSymbol;
+    setIsRemovingSymbol(true);
+    setRemoveSymbolError(null);
+    try {
+      await removeSymbols([target]);
+      handlePrunePinnedSymbol(target);
+      setConfirmRemoveSymbol(null);
+    } catch (err: any) {
+      setRemoveSymbolError(err?.message || 'Nu s-a putut elimina simbolul din GitHub.');
+    } finally {
+      setIsRemovingSymbol(false);
+    }
+  }, [confirmRemoveSymbol, isRemovingSymbol, removeSymbols, handlePrunePinnedSymbol]);
 
   const pinnedSymbols = useMemo(
     () => getEffectivePinnedSymbols(effectiveListKey, pinnedByList, allLists),
@@ -709,6 +734,9 @@ export default function WatchlistScreen({
                     onSelect={handleSelectFavoriteCard}
                     onCalculateScore={scoreDialog.openCompositeScore}
                     isCalculatingScore={scoreDialog.loadingSymbol === sym}
+                    isPinned={pinnedSymbols.includes(sym)}
+                    onTogglePin={handleTogglePin}
+                    onRemoveSymbol={handleRequestRemoveSymbol}
                   />
                 ))
               )}
@@ -816,6 +844,17 @@ export default function WatchlistScreen({
           error={scoreDialog.error}
           onRefresh={scoreDialog.refreshCompositeScore}
           onClose={scoreDialog.closeCompositeScore}
+        />
+
+        <ConfirmRemoveSymbolModal
+          symbol={confirmRemoveSymbol}
+          symbolName={confirmRemoveSymbol ? quotes[confirmRemoveSymbol]?.name : undefined}
+          isRemoving={isRemovingSymbol}
+          error={removeSymbolError}
+          onCancel={() => {
+            if (!isRemovingSymbol) setConfirmRemoveSymbol(null);
+          }}
+          onConfirm={handleConfirmRemoveSymbol}
         />
       </View>
     );
@@ -978,6 +1017,9 @@ export default function WatchlistScreen({
                       onSelect={setSelectedSymbol}
                       onCalculateScore={scoreDialog.openCompositeScore}
                       isCalculatingScore={scoreDialog.loadingSymbol === sym}
+                      isPinned={pinnedSymbols.includes(sym)}
+                      onTogglePin={handleTogglePin}
+                      onRemoveSymbol={handleRequestRemoveSymbol}
                     />
                   ))
                 )}
@@ -1202,6 +1244,17 @@ export default function WatchlistScreen({
         error={scoreDialog.error}
         onRefresh={scoreDialog.refreshCompositeScore}
         onClose={scoreDialog.closeCompositeScore}
+      />
+
+      <ConfirmRemoveSymbolModal
+        symbol={confirmRemoveSymbol}
+        symbolName={confirmRemoveSymbol ? quotes[confirmRemoveSymbol]?.name : undefined}
+        isRemoving={isRemovingSymbol}
+        error={removeSymbolError}
+        onCancel={() => {
+          if (!isRemovingSymbol) setConfirmRemoveSymbol(null);
+        }}
+        onConfirm={handleConfirmRemoveSymbol}
       />
     </View>
   );

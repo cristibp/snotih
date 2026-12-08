@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   LayoutChangeEvent,
-  Modal,
   StyleSheet,
   Text,
   TextInput,
@@ -39,6 +38,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useDevice } from '../context/DeviceContext';
 import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
 import CompositeScoreButton from './CompositeScoreButton';
+import ConfirmRemoveSymbolModal from './ConfirmRemoveSymbolModal';
 import CompositeScoreModal from './CompositeScoreModal';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
@@ -1379,69 +1379,16 @@ export default function FavoritesBloombergGrid({
       )}
 
       {/* Confirm Remove Symbol Dialog */}
-      <Modal
-        visible={confirmRemoveSymbol !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
+      <ConfirmRemoveSymbolModal
+        symbol={confirmRemoveSymbol}
+        symbolName={confirmRemoveSymbol ? quotes[confirmRemoveSymbol]?.name : undefined}
+        isRemoving={isRemoving}
+        error={removeError}
+        onCancel={() => {
           if (!isRemoving) setConfirmRemoveSymbol(null);
         }}
-      >
-        <View style={styles.confirmOverlay}>
-          <View
-            style={[
-              styles.confirmCard,
-              {
-                backgroundColor: isBlack ? '#0F172A' : '#FFFFFF',
-                borderColor: colors.cardBorder,
-              },
-            ]}
-          >
-            <Text style={[styles.confirmTitle, { color: colors.text }]}>
-              Elimină simbolul din watchlist?
-            </Text>
-            <Text style={[styles.confirmBody, { color: colors.textMuted }]}>
-              Ești sigur că vrei să elimini{' '}
-              <Text style={{ fontWeight: '800', color: colors.text }}>
-                {confirmRemoveSymbol}
-              </Text>
-              {confirmRemoveSymbol && quotes[confirmRemoveSymbol]?.name
-                ? ` (${quotes[confirmRemoveSymbol].name})`
-                : ''}
-              {' '}din acest watchlist? Modificarea va fi salvată în GitHub.
-            </Text>
-
-            {removeError ? (
-              <Text style={styles.confirmErrorText}>{removeError}</Text>
-            ) : null}
-
-            <View style={styles.confirmActions}>
-              <TouchableOpacity
-                style={[styles.confirmCancelBtn, { borderColor: colors.cardBorder }]}
-                onPress={() => setConfirmRemoveSymbol(null)}
-                disabled={isRemoving}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.confirmCancelText, { color: colors.textMuted }]}>
-                  Anulează
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.confirmDeleteBtn, isRemoving && { opacity: 0.65 }]}
-                onPress={handleConfirmRemove}
-                disabled={isRemoving}
-                activeOpacity={0.8}
-              >
-                {isRemoving ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.confirmDeleteText}>Elimină</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        onConfirm={handleConfirmRemove}
+      />
 
       {!onCalculateScore && (
         <CompositeScoreModal
@@ -1900,68 +1847,6 @@ const styles = StyleSheet.create({
   emptyAddBtnText: {
     color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: '700',
-  },
-  confirmOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  confirmCard: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  confirmTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    marginBottom: 8,
-  },
-  confirmBody: {
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  confirmErrorText: {
-    color: '#EF4444',
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 8,
-  },
-  confirmActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-    marginTop: 16,
-  },
-  confirmCancelBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  confirmCancelText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  confirmDeleteBtn: {
-    backgroundColor: '#EF4444',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-    minWidth: 84,
-    alignItems: 'center',
-  },
-  confirmDeleteText: {
-    color: '#FFFFFF',
-    fontSize: 12,
     fontWeight: '700',
   },
 });

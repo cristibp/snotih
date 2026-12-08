@@ -761,3 +761,111 @@ test('Detalii view shows pin button near 1D and toggles/persists symbol pin stat
 
   expect(errors).toEqual([]);
 });
+
+test('Left watchlist sidebar cards show pin and confirmed remove buttons next to composite score', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await mockApi(page, { authenticated: true });
+
+  const putPayloads = [];
+  const deletePayloads = [];
+  const baseDate = '2026-04-06T00:00:00.000Z';
+  let serverLists = [{
+    id: 'test-list',
+    name: 'Compatibility',
+    symbols: ['AAPL', 'MSFT', 'NVDA', 'SPY'],
+    pinned: ['NVDA'],
+    createdAt: baseDate,
+    updatedAt: baseDate,
+    color: '#3B82F6',
+    icon: '📊',
+  }];
+
+  await page.route('**/api/favorites/lists**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'PUT' && url.pathname === '/api/favorites/lists/test-list') {
+      const payload = req.postDataJSON();
+      putPayloads.push(payload);
+      serverLists = serverLists.map((l) => (l.id === 'test-list' ? { ...l, ...payload } : l));
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(serverLists[0]),
+      });
+    }
+    if (req.method() === 'DELETE' && url.pathname === '/api/favorites/lists/test-list/symbols') {
+      const payload = req.postDataJSON();
+      deletePayloads.push(payload);
+      const toRemove = new Set(payload.symbols || []);
+      serverLists = serverLists.map((l) =>
+        l.id === 'test-list'
+          ? { ...l, symbols: l.symbols.filter((s) => !toRemove.has(s)) }
+          : l
+      );
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(serverLists[0]),
+      });
+    }
+    if (req.method() === 'GET' && url.pathname === '/api/favorites/lists') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ version: 1, defaultListId: 'test-list', lists: serverLists }),
+      });
+    }
+    return route.fallback();
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await page.getByText('📊 Watchlist', { exact: true }).click();
+
+  const scoreBtn = page.getByTestId('composite-score-btn-AAPL');
+  const pinBtn = page.getByTestId('favorite-card-pin-AAPL');
+  const removeBtn = page.getByTestId('favorite-card-remove-AAPL');
+
+  await expect(scoreBtn).toBeVisible();
+  await expect(pinBtn).toBeVisible();
+  await expect(removeBtn).toBeVisible();
+
+  // Pin and remove buttons should appear horizontally aligned right next to the composite score button
+  const [scoreBox, pinBox, removeBox] = await Promise.all([
+    scoreBtn.boundingBox(),
+    pinBtn.boundingBox(),
+    removeBtn.boundingBox(),
+  ]);
+  expect(scoreBox && pinBox && removeBox).toBeTruthy();
+  expect(pinBox.x).toBeGreaterThanOrEqual(scoreBox.x + scoreBox.width - 1);
+  expect(removeBox.x).toBeGreaterThanOrEqual(pinBox.x + pinBox.width - 1);
+  expect(Math.abs(pinBox.y - scoreBox.y)).toBeLessThan(6);
+  expect(Math.abs(removeBox.y - scoreBox.y)).toBeLessThan(6);
+
+  // Pin AAPL from the left watchlist card
+  await pinBtn.click();
+  await expect.poll(() => putPayloads.length).toBe(1);
+  expect(putPayloads[0]).toEqual({ pinned: ['NVDA', 'AAPL'] });
+  await expect(pinBtn).toHaveAttribute('aria-label', 'Anulează fixarea AAPL');
+
+  // Remove MSFT: clicking remove opens confirmation modal; cancel keeps MSFT
+  await page.getByTestId('favorite-card-remove-MSFT').click();
+  const confirmModal = page.getByTestId('confirm-remove-symbol-modal');
+  await expect(confirmModal).toBeVisible();
+  await expect(confirmModal).toContainText('MSFT');
+  await page.getByTestId('confirm-remove-cancel-btn').click();
+  await expect(confirmModal).toHaveCount(0);
+  expect(deletePayloads.length).toBe(0);
+  await expect(page.getByTestId('favorite-card-MSFT')).toBeVisible();
+
+  // Confirm removal removes MSFT from the list
+  await page.getByTestId('favorite-card-remove-MSFT').click();
+  await expect(confirmModal).toBeVisible();
+  await page.getByTestId('confirm-remove-delete-btn').click();
+  await expect.poll(() => deletePayloads.length).toBe(1);
+  expect(deletePayloads[0]).toEqual({ symbols: ['MSFT'] });
+  await expect(page.getByTestId('favorite-card-MSFT')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});

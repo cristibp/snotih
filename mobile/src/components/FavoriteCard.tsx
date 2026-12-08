@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import {
+  Platform,
   StyleSheet,
   Text,
 } from 'react-native';
@@ -17,6 +18,9 @@ interface FavoriteCardProps {
   candles?: CandlePoint[];
   onCalculateScore?: (symbol: string) => void;
   isCalculatingScore?: boolean;
+  isPinned?: boolean;
+  onTogglePin?: (symbol: string) => void;
+  onRemoveSymbol?: (symbol: string) => void;
 }
 
 export default function FavoriteCard({
@@ -27,6 +31,9 @@ export default function FavoriteCard({
   candles,
   onCalculateScore,
   isCalculatingScore = false,
+  isPinned = false,
+  onTogglePin,
+  onRemoveSymbol,
 }: FavoriteCardProps) {
   const { colors, isBlack } = useTheme();
 
@@ -125,6 +132,64 @@ export default function FavoriteCard({
               size="compact"
             />
           ) : null}
+          {onTogglePin ? (
+            <TouchableOpacity
+              testID={`favorite-card-pin-${symbol}`}
+              style={[
+                styles.compactActionBtn,
+                {
+                  backgroundColor: isPinned
+                    ? 'rgba(59, 130, 246, 0.22)'
+                    : isBlack
+                      ? 'rgba(51, 65, 85, 0.65)'
+                      : 'rgba(226, 232, 240, 0.85)',
+                  borderColor: isPinned ? '#3B82F6' : colors.cardBorder,
+                },
+              ]}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                onTogglePin(symbol);
+              }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 5, bottom: 5, left: 2, right: 2 }}
+              accessibilityRole="button"
+              accessibilityLabel={isPinned ? `Anulează fixarea ${symbol}` : `Fixează ${symbol} la început`}
+              {...(Platform.OS === 'web'
+                ? ({ title: isPinned ? `Anulează fixarea ${symbol}` : `Fixează ${symbol}` } as any)
+                : {})}
+            >
+              <Text style={[styles.pinActionText, { opacity: isPinned ? 1 : 0.55 }]}>📌</Text>
+            </TouchableOpacity>
+          ) : null}
+          {onRemoveSymbol ? (
+            <TouchableOpacity
+              testID={`favorite-card-remove-${symbol}`}
+              style={[
+                styles.compactActionBtn,
+                {
+                  backgroundColor: isBlack
+                    ? 'rgba(239, 68, 68, 0.2)'
+                    : 'rgba(239, 68, 68, 0.12)',
+                  borderColor: isBlack
+                    ? 'rgba(239, 68, 68, 0.35)'
+                    : 'rgba(239, 68, 68, 0.25)',
+                },
+              ]}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                onRemoveSymbol(symbol);
+              }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 5, bottom: 5, left: 2, right: 2 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Elimină ${symbol} din watchlist`}
+              {...(Platform.OS === 'web'
+                ? ({ title: `Elimină ${symbol}` } as any)
+                : {})}
+            >
+              <Text style={styles.removeActionText}>✕</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
 
@@ -208,10 +273,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   symbolContainer: {
+    flex: 1,
+    minWidth: 0,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    maxWidth: '65%',
+    marginRight: 4,
   },
   symbolText: {
     fontSize: 13,
@@ -235,7 +303,28 @@ const styles = StyleSheet.create({
   priceActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 3,
+    flexShrink: 0,
+  },
+  compactActionBtn: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pinActionText: {
+    fontSize: 9,
+    lineHeight: 12,
+    textAlign: 'center',
+  },
+  removeActionText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#EF4444',
+    lineHeight: 12,
+    textAlign: 'center',
   },
   priceText: {
     fontSize: 13,
