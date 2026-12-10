@@ -28,8 +28,10 @@ import FavoritesComparisonChart from '../components/FavoritesComparisonChart';
 import FavoritesSetupModal from '../components/FavoritesSetupModal';
 import CompositeScoreModal from '../components/CompositeScoreModal';
 import ConfirmRemoveSymbolModal from '../components/ConfirmRemoveSymbolModal';
+import QuickPriceTriggerModal from '../components/QuickPriceTriggerModal';
 import PollingDropdown from '../components/PollingDropdown';
 import WatchlistChart from '../components/WatchlistChart';
+import { MarketQuote, TriggerRule } from '../api/types';
 import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
 import { useFavoriteLists } from '../hooks/useFavoriteLists';
 import { useWatchlistPolling } from '../hooks/useWatchlistPolling';
@@ -41,6 +43,7 @@ interface WatchlistScreenProps {
   isActive?: boolean;
   isKioskMode?: boolean;
   onToggleKiosk?: (enabled?: boolean) => void;
+  onOpenTriggersTab?: (symbol?: string, price?: number) => void;
 }
 
 type ViewMode = 'detail' | 'grid' | 'compare';
@@ -80,6 +83,7 @@ export default function WatchlistScreen({
   isActive = true,
   isKioskMode: externalKioskMode,
   onToggleKiosk: externalToggleKiosk,
+  onOpenTriggersTab,
 }: WatchlistScreenProps) {
   const { colors, isBlack } = useTheme();
   const { isMobilePortrait: isMobileView, isNarrowPhone, isCompactHeight, width } = useDevice();
@@ -93,6 +97,13 @@ export default function WatchlistScreen({
   const [internalKioskMode, setInternalKioskMode] = useState<boolean>(false);
   const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
   const [localPinnedByList, setLocalPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
+  const [priceTriggerTarget, setPriceTriggerTarget] = useState<{
+    symbol: string;
+    quote?: MarketQuote;
+    price?: number;
+  } | null>(null);
+  const [triggerToast, setTriggerToast] = useState<string | null>(null);
+  const triggerToastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [confirmRemoveSymbol, setConfirmRemoveSymbol] = useState<string | null>(null);
   const [isRemovingSymbol, setIsRemovingSymbol] = useState<boolean>(false);
   const [removeSymbolError, setRemoveSymbolError] = useState<string | null>(null);
@@ -377,6 +388,36 @@ export default function WatchlistScreen({
     }
   };
 
+  const handleOpenPriceTrigger = useCallback(
+    (symbol: string, quote?: MarketQuote, price?: number) => {
+      setPriceTriggerTarget({
+        symbol,
+        quote: quote || quotes[symbol],
+        price: typeof price === 'number' && price > 0 ? price : (quote || quotes[symbol])?.price,
+      });
+    },
+    [quotes]
+  );
+
+  const handleTriggerCreated = useCallback((rule: TriggerRule) => {
+    const condLabel = rule.condition === 'above' ? '≥' : '≤';
+    const targetLabel =
+      rule.valueMode === 'percentage'
+        ? `${rule.targetValue}%`
+        : `${rule.targetValue.toFixed(2)}`;
+    setTriggerToast(`🎯 Trigger salvat: ${rule.symbol} ${condLabel} ${targetLabel}`);
+    if (triggerToastTimerRef.current) clearTimeout(triggerToastTimerRef.current);
+    triggerToastTimerRef.current = setTimeout(() => {
+      setTriggerToast(null);
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (triggerToastTimerRef.current) clearTimeout(triggerToastTimerRef.current);
+    };
+  }, []);
+
   // ─── RENDER MOBILE PORTRAIT LAYOUT ───
   if (isMobileView) {
     return (
@@ -579,9 +620,35 @@ export default function WatchlistScreen({
                           </Text>
                         )}
                       </View>
-                      <Text style={[styles.chipPrice, { color: colors.text }]}>
-                        {price !== undefined ? `${price.toFixed(2)}` : '...'}
-                      </Text>
+                      {price !== undefined && price > 0 ? (
+                        <TouchableOpacity
+                          testID={`mobile-chip-price-${sym}`}
+                          style={[
+                            styles.chipPriceBtn,
+                            {
+                              backgroundColor: isBlack
+                                ? 'rgba(59, 130, 246, 0.14)'
+                                : 'rgba(59, 130, 246, 0.08)',
+                            },
+                          ]}
+                          onPress={(e) => {
+                            e?.stopPropagation?.();
+                            handleOpenPriceTrigger(sym, q, price);
+                          }}
+                          activeOpacity={0.7}
+                          hitSlop={{ top: 4, bottom: 4, left: 3, right: 3 }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Setează trigger de preț pentru ${sym}`}
+                        >
+                          <Text style={[styles.chipPrice, { color: colors.text }]}>
+                            {price.toFixed(2)}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={[styles.chipPrice, { color: colors.text }]}>
+                          ...
+                        </Text>
+                      )}
                     </TouchableOpacity>
                   );
                 })}
@@ -651,6 +718,7 @@ export default function WatchlistScreen({
               onTogglePin={handleTogglePin}
               onPrunePinnedSymbol={handlePrunePinnedSymbol}
               onPeriodContextChange={setBloombergPeriodContext}
+              onPricePress={handleOpenPriceTrigger}
             />
           ) : mobileSubMode === 'cards' ? (
             // Full width vertical card list on mobile
@@ -738,6 +806,7 @@ export default function WatchlistScreen({
                     isPinned={pinnedSymbols.includes(sym)}
                     onTogglePin={handleTogglePin}
                     onRemoveSymbol={handleRequestRemoveSymbol}
+                    onPricePress={handleOpenPriceTrigger}
                   />
                 ))
               )}
@@ -800,6 +869,7 @@ export default function WatchlistScreen({
                 countdown={countdown}
                 isRefreshing={isRefreshing}
                 onManualRefresh={manualRefresh}
+                onPricePress={handleOpenPriceTrigger}
               />
             </ScrollView>
           ) : (
@@ -857,6 +927,26 @@ export default function WatchlistScreen({
           }}
           onConfirm={handleConfirmRemoveSymbol}
         />
+
+        <QuickPriceTriggerModal
+          visible={priceTriggerTarget !== null}
+          symbol={priceTriggerTarget?.symbol || null}
+          quote={priceTriggerTarget?.quote}
+          initialPrice={priceTriggerTarget?.price}
+          onClose={() => setPriceTriggerTarget(null)}
+          onTriggerCreated={handleTriggerCreated}
+          onOpenFullTriggers={
+            onOpenTriggersTab
+              ? (sym, p) => onOpenTriggersTab(sym, p)
+              : undefined
+          }
+        />
+
+        {triggerToast ? (
+          <View style={styles.triggerToastBanner}>
+            <Text style={styles.triggerToastText}>{triggerToast}</Text>
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -1021,6 +1111,7 @@ export default function WatchlistScreen({
                       isPinned={pinnedSymbols.includes(sym)}
                       onTogglePin={handleTogglePin}
                       onRemoveSymbol={handleRequestRemoveSymbol}
+                      onPricePress={handleOpenPriceTrigger}
                     />
                   ))
                 )}
@@ -1198,6 +1289,7 @@ export default function WatchlistScreen({
               onTogglePin={handleTogglePin}
               onPrunePinnedSymbol={handlePrunePinnedSymbol}
               onPeriodContextChange={setBloombergPeriodContext}
+              onPricePress={handleOpenPriceTrigger}
             />
           ) : selectedSymbol ? (
             <WatchlistChart
@@ -1212,6 +1304,7 @@ export default function WatchlistScreen({
               countdown={countdown}
               isRefreshing={isRefreshing}
               onManualRefresh={manualRefresh}
+              onPricePress={handleOpenPriceTrigger}
             />
           ) : (
             <View style={styles.emptyChartState}>
@@ -1257,6 +1350,26 @@ export default function WatchlistScreen({
         }}
         onConfirm={handleConfirmRemoveSymbol}
       />
+
+      <QuickPriceTriggerModal
+        visible={priceTriggerTarget !== null}
+        symbol={priceTriggerTarget?.symbol || null}
+        quote={priceTriggerTarget?.quote}
+        initialPrice={priceTriggerTarget?.price}
+        onClose={() => setPriceTriggerTarget(null)}
+        onTriggerCreated={handleTriggerCreated}
+        onOpenFullTriggers={
+          onOpenTriggersTab
+            ? (sym, p) => onOpenTriggersTab(sym, p)
+            : undefined
+        }
+      />
+
+      {triggerToast ? (
+        <View style={styles.triggerToastBanner}>
+          <Text style={styles.triggerToastText}>{triggerToast}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1639,6 +1752,31 @@ const styles = StyleSheet.create({
     zIndex: 100001,
   },
   floatingKioskExitText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  chipPriceBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+  },
+  triggerToastBanner: {
+    position: Platform.OS === 'web' ? ('fixed' as any) : 'absolute',
+    bottom: 24,
+    left: 16,
+    backgroundColor: '#10B981',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 10,
+    zIndex: 100002,
+  },
+  triggerToastText: {
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',

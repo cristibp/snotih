@@ -36,6 +36,7 @@ interface WatchlistChartProps {
   countdown?: number;
   isRefreshing?: boolean;
   onManualRefresh?: () => void;
+  onPricePress?: (symbol: string, quote?: MarketQuote, price?: number) => void;
 }
 
 const TIMEFRAMES = [
@@ -59,6 +60,7 @@ export default function WatchlistChart({
   countdown,
   isRefreshing,
   onManualRefresh,
+  onPricePress,
 }: WatchlistChartProps) {
   const { colors, isBlack } = useTheme();
   const [selectedTf, setSelectedTf] = useState<string>('1D');
@@ -541,9 +543,35 @@ export default function WatchlistChart({
           </View>
 
           <View style={styles.priceRow}>
-            <Text style={[styles.priceLarge, { color: colors.text }]}>
-              {displayPrice > 0 ? `${currencySymbol}${displayPrice.toFixed(2)}` : '...'}
-            </Text>
+            {onPricePress && displayPrice > 0 ? (
+              <TouchableOpacity
+                testID={`chart-header-price-${symbol}`}
+                style={[
+                  styles.priceShortcutBtn,
+                  {
+                    backgroundColor: isBlack
+                      ? 'rgba(59, 130, 246, 0.14)'
+                      : 'rgba(59, 130, 246, 0.08)',
+                  },
+                ]}
+                onPress={() => onPricePress(symbol, quote, displayPrice)}
+                activeOpacity={0.7}
+                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Setează trigger de preț pentru ${symbol}`}
+                {...(Platform.OS === 'web'
+                  ? ({ title: `Setează trigger de preț pentru ${symbol}` } as any)
+                  : {})}
+              >
+                <Text style={[styles.priceLarge, { color: colors.text }]}>
+                  {`${currencySymbol}${displayPrice.toFixed(2)}`}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={[styles.priceLarge, { color: colors.text }]}>
+                {displayPrice > 0 ? `${currencySymbol}${displayPrice.toFixed(2)}` : '...'}
+              </Text>
+            )}
             <View
               style={[
                 styles.changeBadge,
@@ -1496,6 +1524,11 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 2,
     flexWrap: 'wrap',
+  },
+  priceShortcutBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 6,
   },
   priceLarge: {
     fontSize: 18,

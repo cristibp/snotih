@@ -21,6 +21,7 @@ interface FavoriteCardProps {
   isPinned?: boolean;
   onTogglePin?: (symbol: string) => void;
   onRemoveSymbol?: (symbol: string) => void;
+  onPricePress?: (symbol: string, quote?: MarketQuote, price?: number) => void;
 }
 
 export default function FavoriteCard({
@@ -34,6 +35,7 @@ export default function FavoriteCard({
   isPinned = false,
   onTogglePin,
   onRemoveSymbol,
+  onPricePress,
 }: FavoriteCardProps) {
   const { colors, isBlack } = useTheme();
 
@@ -118,12 +120,44 @@ export default function FavoriteCard({
         </View>
 
         <View style={styles.priceActionsRow}>
-          <Text
-            style={[styles.priceText, { color: colors.text }]}
-            numberOfLines={1}
-          >
-            {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
-          </Text>
+          {onPricePress && price > 0 ? (
+            <TouchableOpacity
+              testID={`favorite-card-price-${symbol}`}
+              style={[
+                styles.priceShortcutBtn,
+                {
+                  backgroundColor: isBlack
+                    ? 'rgba(59, 130, 246, 0.14)'
+                    : 'rgba(59, 130, 246, 0.08)',
+                },
+              ]}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                onPricePress(symbol, quote, price);
+              }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Setează trigger de preț pentru ${symbol}`}
+              {...(Platform.OS === 'web'
+                ? ({ title: `Setează trigger de preț pentru ${symbol}` } as any)
+                : {})}
+            >
+              <Text
+                style={[styles.priceText, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {`${currencySymbol}${price.toFixed(2)}`}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <Text
+              style={[styles.priceText, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
+            </Text>
+          )}
           {onCalculateScore ? (
             <CompositeScoreButton
               symbol={symbol}
@@ -325,6 +359,11 @@ const styles = StyleSheet.create({
     color: '#EF4444',
     lineHeight: 12,
     textAlign: 'center',
+  },
+  priceShortcutBtn: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
   },
   priceText: {
     fontSize: 13,

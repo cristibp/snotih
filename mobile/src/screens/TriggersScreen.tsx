@@ -29,14 +29,22 @@ import { useTheme } from '../theme/ThemeContext';
 
 type TriggerFilter = 'all' | 'active' | 'triggered' | 'paused';
 
+export interface TriggerPrefill {
+  symbol: string;
+  price?: number;
+  key: number;
+}
+
 interface TriggersScreenProps {
   isActive?: boolean;
   onNotificationsFired?: (notifications: TriggerNotification[]) => void;
+  prefill?: TriggerPrefill | null;
 }
 
 export default function TriggersScreen({
   isActive = true,
   onNotificationsFired,
+  prefill,
 }: TriggersScreenProps) {
   const { colors, isBlack } = useTheme();
 
@@ -92,6 +100,39 @@ export default function TriggersScreen({
     }
   }, [isActive, loadTriggers]);
 
+  const handleSelectSymbol = useCallback(async (symbol: string, name?: string) => {
+    const clean = symbol.trim().toUpperCase();
+    if (!clean) return;
+    setSelectedSymbol(clean);
+    setSelectedName(name || clean);
+    setSearchQuery('');
+    setSearchResults([]);
+    setIsLoadingQuote(true);
+    setStatusMessage(null);
+    try {
+      const res = await fetchWatchlistQuotes([clean], false);
+      const q = res.quotes?.[clean] || null;
+      setSelectedQuote(q);
+      if (q?.name && !name) {
+        setSelectedName(q.name);
+      }
+    } catch {
+      setSelectedQuote(null);
+    } finally {
+      setIsLoadingQuote(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!prefill || !prefill.symbol) return;
+    setMetric('price');
+    setValueMode('absolute');
+    if (typeof prefill.price === 'number' && prefill.price > 0) {
+      setTargetInput(prefill.price.toFixed(2));
+    }
+    handleSelectSymbol(prefill.symbol);
+  }, [prefill?.key, handleSelectSymbol]);
+
   // Debounced symbol lookup
   useEffect(() => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
@@ -118,29 +159,6 @@ export default function TriggersScreen({
       if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     };
   }, [searchQuery]);
-
-  const handleSelectSymbol = async (symbol: string, name?: string) => {
-    const clean = symbol.trim().toUpperCase();
-    if (!clean) return;
-    setSelectedSymbol(clean);
-    setSelectedName(name || clean);
-    setSearchQuery('');
-    setSearchResults([]);
-    setIsLoadingQuote(true);
-    setStatusMessage(null);
-    try {
-      const res = await fetchWatchlistQuotes([clean], false);
-      const q = res.quotes?.[clean] || null;
-      setSelectedQuote(q);
-      if (q?.name && !name) {
-        setSelectedName(q.name);
-      }
-    } catch {
-      setSelectedQuote(null);
-    } finally {
-      setIsLoadingQuote(false);
-    }
-  };
 
   const currentMetricReference = useMemo(() => {
     if (!selectedQuote || selectedQuote.price <= 0) return null;

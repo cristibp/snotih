@@ -13,7 +13,7 @@ import AsyncStorage, { readStoredValue } from './src/services/storage';
 import HomeScreen from './src/screens/HomeScreen';
 import WatchlistScreen from './src/screens/WatchlistScreen';
 import TradingScreen from './src/screens/TradingScreen';
-import TriggersScreen from './src/screens/TriggersScreen';
+import TriggersScreen, { TriggerPrefill } from './src/screens/TriggersScreen';
 import RecessionScreen from './src/screens/RecessionScreen';
 import GlobalSignalsScreen from './src/screens/GlobalSignalsScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -67,6 +67,7 @@ function MainApp() {
   const [isKioskMode, setIsKioskMode] = useState<boolean>(false);
   const [navModalOpen, setNavModalOpen] = useState<boolean>(false);
   const [isBottomNavCollapsed, setIsBottomNavCollapsed] = useState<boolean>(getInitialBottomCollapsed);
+  const [triggerPrefill, setTriggerPrefill] = useState<TriggerPrefill | null>(null);
   const [activePopups, setActivePopups] = useState<ActivePopupNotification[]>([]);
   const seenNotificationIdsRef = React.useRef<Set<string>>(new Set());
   const notificationSinceRef = React.useRef<string>(new Date(Date.now() - 60_000).toISOString());
@@ -405,6 +406,12 @@ function MainApp() {
                 isActive={activeTab === 'watchlist'}
                 isKioskMode={isKioskMode}
                 onToggleKiosk={handleToggleKiosk}
+                onOpenTriggersTab={(symbol, price) => {
+                  if (symbol) {
+                    setTriggerPrefill({ symbol, price, key: Date.now() });
+                  }
+                  handleTabPress('triggers');
+                }}
               />
             </View>
             <View style={[styles.tabContentPane, { display: activeTab === 'trading' ? 'flex' : 'none' }]}>
@@ -418,6 +425,7 @@ function MainApp() {
               <TriggersScreen
                 isActive={activeTab === 'triggers'}
                 onNotificationsFired={enqueueTriggerNotifications}
+                prefill={triggerPrefill}
               />
             </View>
             <View style={[styles.tabContentPane, { display: activeTab === 'signals' ? 'flex' : 'none' }]}>

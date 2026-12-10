@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   LayoutChangeEvent,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -127,6 +128,7 @@ interface FavoritesBloombergGridProps {
   onTogglePin?: (symbol: string) => void;
   onPrunePinnedSymbol?: (symbol: string) => void;
   onPeriodContextChange?: (context: BloombergSortPeriodContext) => void;
+  onPricePress?: (symbol: string, quote?: MarketQuote, price?: number) => void;
 }
 
 interface MiniChartData {
@@ -185,6 +187,7 @@ export default function FavoritesBloombergGrid({
   onTogglePin: controlledOnTogglePin,
   onPrunePinnedSymbol,
   onPeriodContextChange,
+  onPricePress,
 }: FavoritesBloombergGridProps) {
   const { colors, isBlack } = useTheme();
   const { isDesktop } = useDevice();
@@ -812,9 +815,38 @@ export default function FavoritesBloombergGrid({
 
         {/* Price & Change Row */}
         <View style={styles.priceRow}>
-          <Text style={[styles.tilePrice, { color: colors.text }]}>
-            {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
-          </Text>
+          {onPricePress && price > 0 ? (
+            <TouchableOpacity
+              testID={`grid-tile-price-${symbol}`}
+              style={[
+                styles.tilePriceBtn,
+                {
+                  backgroundColor: isBlack
+                    ? 'rgba(59, 130, 246, 0.14)'
+                    : 'rgba(59, 130, 246, 0.08)',
+                },
+              ]}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                onPricePress(symbol, quote, price);
+              }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 4, bottom: 4, left: 3, right: 3 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Setează trigger de preț pentru ${symbol}`}
+              {...(Platform.OS === 'web'
+                ? ({ title: `Setează trigger de preț pentru ${symbol}` } as any)
+                : {})}
+            >
+              <Text style={[styles.tilePrice, { color: colors.text }]}>
+                {`${currencySymbol}${price.toFixed(2)}`}
+              </Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={[styles.tilePrice, { color: colors.text }]}>
+              {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
+            </Text>
+          )}
 
           <View
             style={[
@@ -1738,6 +1770,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 1,
     marginBottom: 3,
+  },
+  tilePriceBtn: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
   },
   tilePrice: {
     fontSize: 15,
