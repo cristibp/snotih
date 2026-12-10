@@ -255,7 +255,7 @@ test('legacy charts resize, tiles wrap with spacing, dropdowns and kiosk work', 
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect.poll(() => comparisonSvg.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(initialWidth + 100);
 
-  await page.getByText('Bloomberg', { exact: true }).click();
+  await page.getByText('Grid', { exact: true }).click();
   const first = page.getByTestId('bloomberg-tile-AAPL');
   const second = page.getByTestId('bloomberg-tile-MSFT');
   await expect(first).toBeVisible();
@@ -423,8 +423,8 @@ test('composite score action opens breakdown modal without triggering row select
   await page.getByTestId('composite-score-close-btn').click();
   await expect(modal).toBeHidden();
 
-  // Also verify trigger button in Bloomberg Grid tiles
-  await page.getByText('Bloomberg', { exact: true }).click();
+  // Also verify trigger button in Grid tiles
+  await page.getByText('Grid', { exact: true }).click();
   const nvdaGridBtn = page.getByTestId('bloomberg-tile-NVDA').getByTestId('composite-score-btn-NVDA');
   await expect(nvdaGridBtn).toBeVisible();
   await nvdaGridBtn.click();
@@ -624,7 +624,7 @@ test('Pinned symbols load from lists.json and persist via PUT /api/favorites/lis
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await page.getByText('📊 Watchlist', { exact: true }).click();
-  await page.getByRole('button', { name: 'Comuta afisare multi-grafic favorite stil Bloomberg' }).click();
+  await page.getByRole('button', { name: 'Comuta afisare multi-grafic favorite stil Grid' }).click();
 
   await expect(page.getByTestId('bloomberg-tile-NVDA').getByRole('button', { name: 'Anulează fixarea NVDA' })).toBeVisible();
   await page.getByTestId('bloomberg-tile-MSFT').getByRole('button', { name: 'Fixează MSFT la început' }).click();
@@ -648,7 +648,7 @@ test('mobile 390px watchlist toolbar has no overlap, kiosk works cleanly, menu n
 
   // Toolbar tabs and kiosk button must not overlap on 390px phone
   const detaliiBox = await page.getByRole('button', { name: 'Detalii' }).boundingBox();
-  const blmgBox = await page.getByRole('button', { name: 'Bloomberg' }).boundingBox();
+  const blmgBox = await page.getByRole('button', { name: 'Grid' }).boundingBox();
   const compBox = await page.getByRole('button', { name: 'Comparativ' }).boundingBox();
   const kioskBox = await page.getByRole('button', { name: 'Ecran complet Kiosk' }).boundingBox();
   expect(detaliiBox && blmgBox && compBox && kioskBox).toBeTruthy();

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   SafeAreaView,
   StatusBar,
   StyleSheet,
@@ -12,6 +13,7 @@ import AsyncStorage, { readStoredValue } from './src/services/storage';
 import HomeScreen from './src/screens/HomeScreen';
 import WatchlistScreen from './src/screens/WatchlistScreen';
 import TradingScreen from './src/screens/TradingScreen';
+import TriggersScreen from './src/screens/TriggersScreen';
 import RecessionScreen from './src/screens/RecessionScreen';
 import GlobalSignalsScreen from './src/screens/GlobalSignalsScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -20,13 +22,19 @@ import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { DeviceProvider, useDevice } from './src/context/DeviceContext';
 import { useAuth } from './src/hooks/useAuth';
 import AppErrorBoundary from './src/components/AppErrorBoundary';
+import TriggerNotificationPopup, {
+  ActivePopupNotification,
+  POPUP_DURATION_MS,
+} from './src/components/TriggerNotificationPopup';
+import { fetchTriggerNotifications } from './src/api/client';
+import { TriggerNotification } from './src/api/types';
 import {
   addFullscreenChangeListener,
   exitWebFullscreen,
   requestWebFullscreen,
 } from './src/services/fullscreen';
 
-export type TabType = 'rates' | 'watchlist' | 'trading' | 'recession' | 'signals' | 'settings';
+export type TabType = 'rates' | 'watchlist' | 'trading' | 'triggers' | 'recession' | 'signals' | 'settings';
 export const TAB_STORAGE_KEY = '@snotih_app_active_tab';
 export const BOTTOM_NAV_COLLAPSED_KEY = '@snotih_bottom_nav_collapsed';
 
@@ -34,6 +42,7 @@ const TABS: { id: TabType; icon: string; label: string; shortLabel: string }[] =
   { id: 'rates', icon: '💶', label: 'Curs', shortLabel: 'Curs' },
   { id: 'watchlist', icon: '📊', label: 'Watchlist', shortLabel: 'Watch' },
   { id: 'trading', icon: '🚨', label: 'Alerte', shortLabel: 'Alerte' },
+  { id: 'triggers', icon: '🎯', label: 'Triggere', shortLabel: 'Trigg' },
   { id: 'signals', icon: '🌐', label: 'Piețe', shortLabel: 'Piețe' },
   { id: 'recession', icon: '📉', label: 'Recesiune', shortLabel: 'Risc' },
 ];
@@ -42,7 +51,7 @@ function getInitialTab(): TabType {
   const stored = readStoredValue(TAB_STORAGE_KEY);
   if (
     stored === 'rates' || stored === 'watchlist' || stored === 'trading' ||
-    stored === 'recession' || stored === 'signals'
+    stored === 'triggers' || stored === 'recession' || stored === 'signals'
   ) {
     return stored;
   }
@@ -58,6 +67,9 @@ function MainApp() {
   const [isKioskMode, setIsKioskMode] = useState<boolean>(false);
   const [navModalOpen, setNavModalOpen] = useState<boolean>(false);
   const [isBottomNavCollapsed, setIsBottomNavCollapsed] = useState<boolean>(getInitialBottomCollapsed);
+  const [activePopups, setActivePopups] = useState<ActivePopupNotification[]>([]);
+  const seenNotificationIdsRef = React.useRef<Set<string>>(new Set());
+  const notificationSinceRef = React.useRef<string>(new Date(Date.now() - 60_000).toISOString());
   const { isBlack, colors, toggleTheme } = useTheme();
   const { user, loading: authLoading, logout, loginWithCredentials } = useAuth();
   const {
@@ -123,6 +135,7 @@ function MainApp() {
           (storedTab === 'rates' ||
             storedTab === 'watchlist' ||
             storedTab === 'trading' ||
+            storedTab === 'triggers' ||
             storedTab === 'recession' ||
             storedTab === 'signals' ||
             storedTab === 'settings')
@@ -140,6 +153,50 @@ function MainApp() {
       isMounted = false;
     };
   }, []);
+
+  const enqueueTriggerNotifications = React.useCallback((notifications: TriggerNotification[]) => {
+    if (!notifications || notifications.length === 0) return;
+    const now = Date.now();
+    const fresh = notifications.filter((n) => !seenNotificationIdsRef.current.has(n.id));
+    if (fresh.length === 0) return;
+    fresh.forEach((n) => seenNotificationIdsRef.current.add(n.id));
+    setActivePopups((prev) => [
+      ...fresh.map((notification) => ({
+        notification,
+        expiresAt: now + POPUP_DURATION_MS,
+      })),
+      ...prev,
+    ]);
+  }, []);
+
+  const dismissPopup = React.useCallback((id: string) => {
+    setActivePopups((prev) => prev.filter((item) => item.notification.id !== id));
+  }, []);
+
+  // Poll backend for newly fired trigger notifications while client is on the app
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    const pollNotifications = async () => {
+      try {
+        const list = await fetchTriggerNotifications(notificationSinceRef.current);
+        if (!cancelled && list.length > 0) {
+          enqueueTriggerNotifications(list);
+          notificationSinceRef.current = list[0].triggeredAt;
+        }
+      } catch {
+        // Silent background poll failure
+      }
+    };
+
+    pollNotifications();
+    const interval = setInterval(pollNotifications, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [user, enqueueTriggerNotifications]);
 
   const handleTabPress = (tab: TabType) => {
     setActiveTabState(tab);
@@ -351,7 +408,17 @@ function MainApp() {
               />
             </View>
             <View style={[styles.tabContentPane, { display: activeTab === 'trading' ? 'flex' : 'none' }]}>
-              <TradingScreen isActive={activeTab === 'trading'} />
+              <TradingScreen
+                isActive={activeTab === 'trading'}
+                onNotificationsFired={enqueueTriggerNotifications}
+                onOpenTriggersTab={() => handleTabPress('triggers')}
+              />
+            </View>
+            <View style={[styles.tabContentPane, { display: activeTab === 'triggers' ? 'flex' : 'none' }]}>
+              <TriggersScreen
+                isActive={activeTab === 'triggers'}
+                onNotificationsFired={enqueueTriggerNotifications}
+              />
             </View>
             <View style={[styles.tabContentPane, { display: activeTab === 'signals' ? 'flex' : 'none' }]}>
               <GlobalSignalsScreen isActive={activeTab === 'signals'} />
@@ -453,6 +520,13 @@ function MainApp() {
               <Text style={[styles.bottomPillCollapsedChevron, { color: colors.textMuted }]}>⌃</Text>
             </TouchableOpacity>
           )}
+
+          {/* ── IN-APP 20s DISAPPEARING TRIGGER NOTIFICATION POPUP ── */}
+          <TriggerNotificationPopup
+            items={activePopups}
+            onDismiss={dismissPopup}
+            onPressNotification={() => handleTabPress('triggers')}
+          />
 
           {/* ── FLOATING EXIT KIOSK BUTTON (Always visible in Kiosk Mode) ── */}
           {isKioskMode && (
@@ -878,9 +952,9 @@ const styles = StyleSheet.create({
   },
   // Floating Exit Kiosk Button
   floatingExitKiosk: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
+    position: Platform.OS === 'web' ? ('fixed' as any) : 'absolute',
+    bottom: 20,
+    right: 16,
     backgroundColor: '#EF4444',
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -890,7 +964,7 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 3 },
     elevation: 10,
-    zIndex: 9999,
+    zIndex: 100001,
   },
   floatingExitKioskText: {
     color: '#FFFFFF',

@@ -61,6 +61,17 @@ import {
   removeSymbolsFromList,
   setDefaultList,
 } from './services/githubFavoritesService';
+import {
+  getAllTriggers,
+  createTrigger,
+  updateTrigger,
+  deleteTrigger,
+} from './services/githubTriggersService';
+import {
+  checkAllTriggers,
+  getRecentTriggerNotifications,
+  startTriggersScheduler,
+} from './services/triggerCheckService';
 import { authRouter, requireAuth } from './routes/authRoutes';
 import { emailRoleStore } from './services/emailRoleStore';
 
@@ -1529,12 +1540,233 @@ app.put('/api/favorites/default', async (req, res) => {
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Price & RSI Triggers (GitHub-backed + 10-min Scheduler)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * GET /api/triggers
+ * Returns all persisted price/RSI triggers.
+ */
+app.get('/api/triggers', async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === 'true' || req.query.force === 'true';
+    const triggers = await getAllTriggers(forceRefresh);
+    return res.json({ triggers, total: triggers.length });
+  } catch (err: any) {
+    console.error('Eroare la GET /api/triggers:', err);
+    return res.status(500).json({
+      error: 'Eroare la preluarea triggerelor.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * POST /api/triggers
+ * Creates a new price/RSI trigger (persisted on GitHub).
+ */
+app.post('/api/triggers', async (req, res) => {
+  try {
+    const {
+      symbol,
+      name,
+      currency,
+      metric,
+      valueMode,
+      condition,
+      targetValue,
+      referenceValue,
+      sendToDiscord,
+      enabled,
+      note,
+    } = req.body ?? {};
+
+    if (!symbol || typeof symbol !== 'string' || !symbol.trim()) {
+      return res.status(400).json({ error: 'Campul "symbol" este obligatoriu.' });
+    }
+    if (metric !== 'price' && metric !== 'rsi') {
+      return res.status(400).json({ error: 'Campul "metric" trebuie sa fie "price" sau "rsi".' });
+    }
+    if (valueMode !== 'absolute' && valueMode !== 'percentage') {
+      return res.status(400).json({ error: 'Campul "valueMode" trebuie sa fie "absolute" sau "percentage".' });
+    }
+    if (condition !== 'above' && condition !== 'below') {
+      return res.status(400).json({ error: 'Campul "condition" trebuie sa fie "above" sau "below".' });
+    }
+    const numericTarget = Number(targetValue);
+    if (!Number.isFinite(numericTarget) || (valueMode === 'percentage' && numericTarget <= 0)) {
+      return res.status(400).json({ error: 'Campul "targetValue" trebuie sa fie un numar valid.' });
+    }
+
+    const cleanSymbol = symbol.trim().toUpperCase();
+    let resolvedName = typeof name === 'string' ? name.trim() : undefined;
+    let resolvedCurrency = typeof currency === 'string' ? currency.trim() : undefined;
+    let resolvedRef: number | null =
+      typeof referenceValue === 'number' && Number.isFinite(referenceValue) ? referenceValue : null;
+
+    // Fetch live quote if we need referenceValue for percentage mode or metadata
+    if ((valueMode === 'percentage' && resolvedRef === null) || !resolvedName || !resolvedCurrency) {
+      try {
+        const quotes = await getQuotesForSymbols([cleanSymbol], false);
+        const q = quotes[cleanSymbol];
+        if (q && typeof q.price === 'number' && q.price > 0) {
+          if (!resolvedName && q.name) resolvedName = q.name;
+          if (!resolvedCurrency && q.currency) resolvedCurrency = q.currency;
+          if (valueMode === 'percentage' && resolvedRef === null) {
+            resolvedRef = metric === 'rsi' ? (q.rsi14 ?? null) : q.price;
+          }
+        }
+      } catch {
+        // Non-fatal if metadata lookup fails
+      }
+    }
+
+    if (valueMode === 'percentage' && (resolvedRef === null || resolvedRef <= 0)) {
+      return res.status(400).json({
+        error: 'Nu s-a putut determina valoarea de referinta pentru triggerul procentual.',
+      });
+    }
+
+    const created = await createTrigger({
+      symbol: cleanSymbol,
+      name: resolvedName,
+      currency: resolvedCurrency,
+      metric,
+      valueMode,
+      condition,
+      targetValue: numericTarget,
+      referenceValue: resolvedRef,
+      sendToDiscord: sendToDiscord !== undefined ? Boolean(sendToDiscord) : true,
+      enabled: enabled !== undefined ? Boolean(enabled) : true,
+      note: typeof note === 'string' ? note : undefined,
+    });
+
+    return res.status(201).json(created);
+  } catch (err: any) {
+    console.error('Eroare la POST /api/triggers:', err);
+    return res.status(500).json({
+      error: 'Eroare la crearea triggerului.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * PUT /api/triggers/:id
+ * Updates an existing trigger (enable/disable, Discord toggle, target, re-arm).
+ */
+app.put('/api/triggers/:id', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const updated = await updateTrigger(req.params.id, {
+      metric: body.metric,
+      valueMode: body.valueMode,
+      condition: body.condition,
+      targetValue: body.targetValue !== undefined ? Number(body.targetValue) : undefined,
+      referenceValue: body.referenceValue,
+      sendToDiscord: body.sendToDiscord,
+      enabled: body.enabled,
+      note: body.note,
+      resetTriggered: Boolean(body.resetTriggered),
+    });
+    return res.json(updated);
+  } catch (err: any) {
+    if (err.message?.includes('not found')) {
+      return res.status(404).json({ error: err.message });
+    }
+    console.error(`Eroare la PUT /api/triggers/${req.params.id}:`, err);
+    return res.status(500).json({
+      error: 'Eroare la actualizarea triggerului.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * DELETE /api/triggers/:id
+ * Deletes a trigger by ID.
+ */
+app.delete('/api/triggers/:id', async (req, res) => {
+  try {
+    await deleteTrigger(req.params.id);
+    return res.json({ success: true, id: req.params.id });
+  } catch (err: any) {
+    if (err.message?.includes('not found')) {
+      return res.status(404).json({ error: err.message });
+    }
+    console.error(`Eroare la DELETE /api/triggers/${req.params.id}:`, err);
+    return res.status(500).json({
+      error: 'Eroare la stergerea triggerului.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * POST /api/triggers/check
+ * Evaluates all enabled triggers immediately and returns summary + notifications.
+ */
+app.post('/api/triggers/check', async (req, res) => {
+  try {
+    const webhookUrl =
+      (req.query.webhookUrl as string) ||
+      req.body?.webhookUrl ||
+      undefined;
+    const summary = await checkAllTriggers({ forceRefresh: false, webhookUrl });
+    return res.json(summary);
+  } catch (err: any) {
+    console.error('Eroare la POST /api/triggers/check:', err);
+    return res.status(500).json({
+      error: 'Eroare la verificarea triggerelor.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * GET /api/triggers/notifications?since=<ISO>
+ * Returns recently fired trigger notifications for in-app client popups.
+ */
+app.get('/api/triggers/notifications', (req, res) => {
+  const since = typeof req.query.since === 'string' ? req.query.since : undefined;
+  const notifications = getRecentTriggerNotifications(since);
+  return res.json({
+    timestamp: new Date().toISOString(),
+    notifications,
+  });
+});
+
+/**
+ * GET /api/cron/triggers
+ * Cron-protected endpoint to evaluate triggers externally if needed.
+ */
+app.get('/api/cron/triggers', async (req, res) => {
+  try {
+    const secretFromQuery = req.query.secret;
+    const secretFromHeader = req.headers['x-cron-secret'];
+    const providedSecret = secretFromQuery ?? secretFromHeader;
+
+    if (CRON_SECRET && providedSecret !== CRON_SECRET) {
+      return res.status(401).json({ error: 'Unauthorized: secret invalid sau lipsa.' });
+    }
+
+    const summary = await checkAllTriggers({ forceRefresh: false });
+    return res.json(summary);
+  } catch (err: any) {
+    console.error('Eroare la GET /api/cron/triggers:', err);
+    return res.status(500).json({ error: err?.message || String(err) });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Serverul ruleaza pe portul ${PORT}`);
   console.log(`[Auth] emailRoleStore loaded. Google OAuth PKCE: ON`);
 
   // Pornim scheduler-ul automat pentru raportul matinal de la 08:00
   startGlobalSignalsScheduler();
+  // Pornim scheduler-ul automat pentru verificarea triggerelor la fiecare 10 minute
+  startTriggersScheduler();
 
   backfill10YearsIfNeeded()
     .then(() => backfillCurrentMonthIfNeeded())

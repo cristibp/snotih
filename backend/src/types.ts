@@ -509,5 +509,76 @@ export interface CompositeScoreResponse {
   };
 }
 
+// ─── Price & RSI Triggers (GitHub-backed) ───
+
+export type TriggerMetric = 'price' | 'rsi';
+export type TriggerValueMode = 'absolute' | 'percentage';
+export type TriggerCondition = 'above' | 'below';
+
+export interface TriggerRule {
+  id: string;
+  symbol: string;
+  name?: string;
+  currency?: string;
+  metric: TriggerMetric;
+  valueMode: TriggerValueMode;
+  condition: TriggerCondition;
+  /**
+   * For valueMode === 'absolute': exact target price or RSI (e.g. 180 or 40).
+   * For valueMode === 'percentage': percentage delta magnitude (e.g. 5 means +5% when condition==='above' or -5% when condition==='below').
+   */
+  targetValue: number;
+  /**
+   * Baseline price or RSI at trigger creation/re-arm time, required when valueMode === 'percentage'.
+   */
+  referenceValue?: number | null;
+  /** Computed effective threshold. */
+  effectiveTarget?: number | null;
+  /** Send alert to Discord when triggered (default: true). */
+  sendToDiscord: boolean;
+  /** Whether the trigger is currently active and evaluated every 10 minutes. */
+  enabled: boolean;
+  /** Optional user note. */
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+  lastCheckedAt?: string | null;
+  lastValue?: number | null;
+  triggeredAt?: string | null;
+  lastTriggeredValue?: number | null;
+}
+
+export interface TriggersFile {
+  version: number;
+  triggers: TriggerRule[];
+}
+
+export interface TriggerNotification {
+  id: string;
+  triggerId: string;
+  symbol: string;
+  name?: string;
+  currency?: string;
+  metric: TriggerMetric;
+  valueMode: TriggerValueMode;
+  condition: TriggerCondition;
+  targetValue: number;
+  effectiveTarget: number;
+  actualValue: number;
+  sendToDiscord: boolean;
+  discordNotified: boolean;
+  message: string;
+  triggeredAt: string;
+}
+
+export interface TriggerCheckSummary {
+  timestamp: string;
+  totalChecked: number;
+  totalTriggered: number;
+  discordNotifiedCount: number;
+  notifications: TriggerNotification[];
+  triggers: TriggerRule[];
+}
+
 
 

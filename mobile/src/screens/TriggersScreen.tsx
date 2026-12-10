@@ -1,0 +1,1052 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+} from 'react-native';
+import { ScrollView, TouchableOpacity, View } from '../compat/layout';
+import {
+  checkTriggersNow,
+  createTriggerRule,
+  deleteTriggerRule,
+  fetchTriggers,
+  fetchWatchlistQuotes,
+  searchWatchlistSymbols,
+  updateTriggerRule,
+} from '../api/client';
+import {
+  MarketQuote,
+  TriggerCondition,
+  TriggerMetric,
+  TriggerNotification,
+  TriggerRule,
+  TriggerValueMode,
+  WatchlistSymbolMeta,
+} from '../api/types';
+import { useTheme } from '../theme/ThemeContext';
+
+type TriggerFilter = 'all' | 'active' | 'triggered' | 'paused';
+
+interface TriggersScreenProps {
+  isActive?: boolean;
+  onNotificationsFired?: (notifications: TriggerNotification[]) => void;
+}
+
+export default function TriggersScreen({
+  isActive = true,
+  onNotificationsFired,
+}: TriggersScreenProps) {
+  const { colors, isBlack } = useTheme();
+
+  const [triggers, setTriggers] = useState<TriggerRule[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [isChecking, setIsChecking] = useState<boolean>(false);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [filter, setFilter] = useState<TriggerFilter>('all');
+
+  // Symbol lookup state
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchResults, setSearchResults] = useState<WatchlistSymbolMeta[]>([]);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [selectedSymbol, setSelectedSymbol] = useState<string>('');
+  const [selectedName, setSelectedName] = useState<string>('');
+  const [selectedQuote, setSelectedQuote] = useState<MarketQuote | null>(null);
+  const [isLoadingQuote, setIsLoadingQuote] = useState<boolean>(false);
+
+  // Trigger form state
+  const [metric, setMetric] = useState<TriggerMetric>('price');
+  const [valueMode, setValueMode] = useState<TriggerValueMode>('absolute');
+  const [condition, setCondition] = useState<TriggerCondition>('below');
+  const [targetInput, setTargetInput] = useState<string>('');
+  const [sendToDiscord, setSendToDiscord] = useState<boolean>(true); // enabled by default
+  const [noteInput, setNoteInput] = useState<string>('');
+
+  const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const loadTriggers = useCallback(async (forceRefresh = false) => {
+    try {
+      const list = await fetchTriggers(forceRefresh);
+      setTriggers(list);
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'err',
+        text: err?.message || 'Nu s-au putut încărca triggerele.',
+      });
+    } finally {
+      setIsLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTriggers(false);
+  }, [loadTriggers]);
+
+  useEffect(() => {
+    if (isActive) {
+      loadTriggers(false);
+    }
+  }, [isActive, loadTriggers]);
+
+  // Debounced symbol lookup
+  useEffect(() => {
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 1) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    searchTimerRef.current = setTimeout(async () => {
+      try {
+        const results = await searchWatchlistSymbols(trimmed);
+        setSearchResults(results.slice(0, 8));
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 300);
+
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, [searchQuery]);
+
+  const handleSelectSymbol = async (symbol: string, name?: string) => {
+    const clean = symbol.trim().toUpperCase();
+    if (!clean) return;
+    setSelectedSymbol(clean);
+    setSelectedName(name || clean);
+    setSearchQuery('');
+    setSearchResults([]);
+    setIsLoadingQuote(true);
+    setStatusMessage(null);
+    try {
+      const res = await fetchWatchlistQuotes([clean], false);
+      const q = res.quotes?.[clean] || null;
+      setSelectedQuote(q);
+      if (q?.name && !name) {
+        setSelectedName(q.name);
+      }
+    } catch {
+      setSelectedQuote(null);
+    } finally {
+      setIsLoadingQuote(false);
+    }
+  };
+
+  const currentMetricReference = useMemo(() => {
+    if (!selectedQuote || selectedQuote.price <= 0) return null;
+    if (metric === 'rsi') {
+      return typeof selectedQuote.rsi14 === 'number' ? selectedQuote.rsi14 : null;
+    }
+    return typeof selectedQuote.price === 'number' ? selectedQuote.price : null;
+  }, [selectedQuote, metric]);
+
+  const previewEffectiveTarget = useMemo(() => {
+    const num = Number(targetInput.replace(',', '.'));
+    if (!Number.isFinite(num) || num <= 0) return null;
+    if (valueMode === 'absolute') return num;
+    if (currentMetricReference === null || currentMetricReference <= 0) return null;
+    const factor = condition === 'above' ? 1 + num / 100 : 1 - num / 100;
+    return currentMetricReference * factor;
+  }, [targetInput, valueMode, condition, currentMetricReference]);
+
+  const handleCreateTrigger = async () => {
+    if (!selectedSymbol) {
+      setStatusMessage({ type: 'err', text: 'Selectează mai întâi un simbol.' });
+      return;
+    }
+    const numericTarget = Number(targetInput.replace(',', '.'));
+    if (!Number.isFinite(numericTarget) || numericTarget <= 0) {
+      setStatusMessage({ type: 'err', text: 'Introdu o valoare țintă validă (> 0).' });
+      return;
+    }
+    if (valueMode === 'percentage' && (currentMetricReference === null || currentMetricReference <= 0)) {
+      setStatusMessage({
+        type: 'err',
+        text: `Nu există o valoare curentă ${metric === 'rsi' ? 'RSI' : 'de preț'} pentru calculul procentual.`,
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    setStatusMessage(null);
+    try {
+      const created = await createTriggerRule({
+        symbol: selectedSymbol,
+        name: selectedName || selectedQuote?.name,
+        currency: selectedQuote?.currency,
+        metric,
+        valueMode,
+        condition,
+        targetValue: numericTarget,
+        referenceValue: valueMode === 'percentage' ? currentMetricReference : null,
+        sendToDiscord,
+        enabled: true,
+        note: noteInput.trim() || undefined,
+      });
+      setTriggers((prev) => [created, ...prev]);
+      setTargetInput('');
+      setNoteInput('');
+      setStatusMessage({
+        type: 'ok',
+        text: `Trigger salvat pe GitHub pentru ${created.symbol} (${created.sendToDiscord ? 'Discord ON' : 'Discord OFF'}).`,
+      });
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'err',
+        text: err?.message || 'Eroare la salvarea triggerului.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleCheckNow = async () => {
+    setIsChecking(true);
+    setStatusMessage(null);
+    try {
+      const summary = await checkTriggersNow();
+      setTriggers(summary.triggers);
+      if (summary.notifications.length > 0 && onNotificationsFired) {
+        onNotificationsFired(summary.notifications);
+      }
+      setStatusMessage({
+        type: 'ok',
+        text: `Verificate ${summary.totalChecked} triggere active • Declanșate: ${summary.totalTriggered}${
+          summary.discordNotifiedCount > 0 ? ` • Discord: ${summary.discordNotifiedCount}` : ''
+        }.`,
+      });
+    } catch (err: any) {
+      setStatusMessage({
+        type: 'err',
+        text: err?.message || 'Eroare la verificarea triggerelor.',
+      });
+    } finally {
+      setIsChecking(false);
+    }
+  };
+
+  const handleToggleEnabled = async (rule: TriggerRule) => {
+    try {
+      const isRearm = Boolean(rule.triggeredAt) && !rule.enabled;
+      const updated = await updateTriggerRule(rule.id, {
+        enabled: !rule.enabled,
+        resetTriggered: isRearm,
+      });
+      setTriggers((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err: any) {
+      setStatusMessage({ type: 'err', text: err?.message || 'Eroare la actualizare.' });
+    }
+  };
+
+  const handleToggleDiscord = async (rule: TriggerRule) => {
+    try {
+      const updated = await updateTriggerRule(rule.id, {
+        sendToDiscord: !rule.sendToDiscord,
+      });
+      setTriggers((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err: any) {
+      setStatusMessage({ type: 'err', text: err?.message || 'Eroare la actualizare Discord.' });
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteTriggerRule(id);
+      setTriggers((prev) => prev.filter((t) => t.id !== id));
+    } catch (err: any) {
+      setStatusMessage({ type: 'err', text: err?.message || 'Eroare la ștergere.' });
+    }
+  };
+
+  const counts = useMemo(() => {
+    let active = 0;
+    let triggered = 0;
+    let paused = 0;
+    for (const t of triggers) {
+      if (t.enabled) active++;
+      else if (t.triggeredAt) triggered++;
+      else paused++;
+    }
+    return { all: triggers.length, active, triggered, paused };
+  }, [triggers]);
+
+  const filteredTriggers = useMemo(() => {
+    if (filter === 'active') return triggers.filter((t) => t.enabled);
+    if (filter === 'triggered') return triggers.filter((t) => !t.enabled && Boolean(t.triggeredAt));
+    if (filter === 'paused') return triggers.filter((t) => !t.enabled && !t.triggeredAt);
+    return triggers;
+  }, [triggers, filter]);
+
+  const formatTargetDescription = (rule: TriggerRule): string => {
+    const metricLabel = rule.metric === 'rsi' ? 'RSI 14' : 'Preț';
+    const dirLabel = rule.condition === 'above' ? '≥' : '≤';
+    const unit = rule.metric === 'price' && rule.currency ? ` ${rule.currency}` : '';
+    const decimals = rule.metric === 'rsi' ? 1 : 2;
+
+    if (rule.valueMode === 'percentage') {
+      const sign = rule.condition === 'above' ? '+' : '-';
+      const eff =
+        typeof rule.effectiveTarget === 'number'
+          ? `${rule.effectiveTarget.toFixed(decimals)}${unit}`
+          : 'N/A';
+      const ref =
+        typeof rule.referenceValue === 'number'
+          ? `${rule.referenceValue.toFixed(decimals)}${unit}`
+          : 'N/A';
+      return `${metricLabel} ${sign}${rule.targetValue}% (din ${ref} → ${dirLabel} ${eff})`;
+    }
+
+    return `${metricLabel} ${dirLabel} ${rule.targetValue.toFixed(decimals)}${unit}`;
+  };
+
+  return (
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            loadTriggers(true);
+          }}
+          tintColor="#3B82F6"
+        />
+      }
+    >
+      {/* Header */}
+      <View style={styles.headerRow}>
+        <View style={styles.headerTextCol}>
+          <Text style={[styles.title, { color: colors.text }]}>🎯 Triggere Preț & RSI</Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+            Persistență GitHub • Verificare automată la 10 min • Discord & Popup 20s
+          </Text>
+        </View>
+        <TouchableOpacity
+          testID="triggers-check-now-btn"
+          style={[styles.checkNowBtn, isChecking && styles.btnDisabled]}
+          onPress={handleCheckNow}
+          disabled={isChecking}
+          activeOpacity={0.8}
+        >
+          {isChecking ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.checkNowText}>⚡ Verifică acum</Text>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {statusMessage && (
+        <View
+          style={[
+            styles.statusBanner,
+            {
+              backgroundColor:
+                statusMessage.type === 'ok'
+                  ? isBlack
+                    ? 'rgba(16, 185, 129, 0.16)'
+                    : '#ECFDF5'
+                  : isBlack
+                  ? 'rgba(239, 68, 68, 0.16)'
+                  : '#FEF2F2',
+              borderColor: statusMessage.type === 'ok' ? '#10B981' : '#EF4444',
+            },
+          ]}
+        >
+          <Text
+            style={{
+              color: statusMessage.type === 'ok' ? '#10B981' : '#EF4444',
+              fontSize: 12,
+              fontWeight: '600',
+            }}
+          >
+            {statusMessage.text}
+          </Text>
+        </View>
+      )}
+
+      {/* Symbol Lookup & Add Trigger Card */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.cardBorder },
+        ]}
+      >
+        <Text style={[styles.cardTitle, { color: colors.text }]}>➕ Adaugă Trigger Nou</Text>
+
+        {/* Lookup Input */}
+        <View style={styles.searchRow}>
+          <TextInput
+            testID="trigger-symbol-search-input"
+            style={[
+              styles.input,
+              styles.searchInput,
+              {
+                color: colors.text,
+                backgroundColor: isBlack ? '#0F172A' : '#F8FAFC',
+                borderColor: colors.cardBorder,
+              },
+            ]}
+            placeholder="Caută simbol (ex: AAPL, WEBN.DE, BTC-USD)..."
+            placeholderTextColor={colors.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+          {searchQuery.trim().length > 0 && (
+            <TouchableOpacity
+              style={styles.selectDirectBtn}
+              onPress={() => handleSelectSymbol(searchQuery)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.selectDirectText}>Selectează</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {isSearching && (
+          <View style={styles.searchingRow}>
+            <ActivityIndicator size="small" color="#3B82F6" />
+            <Text style={{ color: colors.textMuted, fontSize: 12 }}>Căutare simboluri...</Text>
+          </View>
+        )}
+
+        {searchResults.length > 0 && (
+          <View
+            style={[
+              styles.searchDropdown,
+              {
+                backgroundColor: isBlack ? '#0F172A' : '#FFFFFF',
+                borderColor: colors.cardBorder,
+              },
+            ]}
+          >
+            {searchResults.map((item) => (
+              <TouchableOpacity
+                key={item.symbol}
+                style={[styles.searchResultRow, { borderBottomColor: colors.cardBorder }]}
+                onPress={() => handleSelectSymbol(item.symbol, item.name)}
+                activeOpacity={0.7}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.searchSym, { color: colors.text }]}>{item.symbol}</Text>
+                  <Text style={[styles.searchName, { color: colors.textMuted }]} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                </View>
+                <Text style={[styles.searchMeta, { color: colors.textMuted }]}>
+                  {item.exchange || item.category || ''}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {/* Selected Symbol Banner */}
+        {selectedSymbol ? (
+          <View
+            style={[
+              styles.selectedBanner,
+              {
+                backgroundColor: isBlack ? '#0F172A' : '#EFF6FF',
+                borderColor: '#3B82F6',
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.selectedSymTitle, { color: colors.text }]}>
+                {selectedSymbol} {selectedName && selectedName !== selectedSymbol ? `• ${selectedName}` : ''}
+              </Text>
+              {isLoadingQuote ? (
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Se încarcă cotația...</Text>
+              ) : selectedQuote && selectedQuote.price > 0 ? (
+                <Text style={{ color: '#3B82F6', fontSize: 12, fontWeight: '700' }}>
+                  Preț: {selectedQuote.price.toFixed(2)} {selectedQuote.currency} • RSI 14:{' '}
+                  {typeof selectedQuote.rsi14 === 'number' ? selectedQuote.rsi14.toFixed(1) : 'N/A'}
+                </Text>
+              ) : (
+                <Text style={{ color: colors.textMuted, fontSize: 12 }}>
+                  Cotația live nu este disponibilă momentan.
+                </Text>
+              )}
+            </View>
+            <TouchableOpacity
+              onPress={() => {
+                setSelectedSymbol('');
+                setSelectedName('');
+                setSelectedQuote(null);
+              }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={{ color: colors.textMuted, fontWeight: '800' }}>✕</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* Metric + Mode + Condition Selectors */}
+        <View style={styles.segmentsGrid}>
+          <View style={styles.segmentCol}>
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Tip metrică</Text>
+            <View style={[styles.pillGroup, { backgroundColor: isBlack ? '#0F172A' : '#F1F5F9' }]}>
+              {(['price', 'rsi'] as TriggerMetric[]).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[
+                    styles.pillBtn,
+                    metric === m && { backgroundColor: '#3B82F6' },
+                  ]}
+                  onPress={() => setMetric(m)}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      { color: metric === m ? '#FFFFFF' : colors.textMuted },
+                    ]}
+                  >
+                    {m === 'price' ? '💰 Preț' : '📉 RSI 14'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.segmentCol}>
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Mod valoare</Text>
+            <View style={[styles.pillGroup, { backgroundColor: isBlack ? '#0F172A' : '#F1F5F9' }]}>
+              {(['absolute', 'percentage'] as TriggerValueMode[]).map((vm) => (
+                <TouchableOpacity
+                  key={vm}
+                  style={[
+                    styles.pillBtn,
+                    valueMode === vm && { backgroundColor: '#3B82F6' },
+                  ]}
+                  onPress={() => setValueMode(vm)}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      { color: valueMode === vm ? '#FFFFFF' : colors.textMuted },
+                    ]}
+                  >
+                    {vm === 'absolute' ? 'Absolut' : 'Procent %'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.segmentCol}>
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Condiție</Text>
+            <View style={[styles.pillGroup, { backgroundColor: isBlack ? '#0F172A' : '#F1F5F9' }]}>
+              {(['below', 'above'] as TriggerCondition[]).map((c) => (
+                <TouchableOpacity
+                  key={c}
+                  style={[
+                    styles.pillBtn,
+                    condition === c && { backgroundColor: c === 'below' ? '#EF4444' : '#10B981' },
+                  ]}
+                  onPress={() => setCondition(c)}
+                >
+                  <Text
+                    style={[
+                      styles.pillText,
+                      { color: condition === c ? '#FFFFFF' : colors.textMuted },
+                    ]}
+                  >
+                    {c === 'below'
+                      ? valueMode === 'percentage'
+                        ? '↘ Scădere (-%)'
+                        : '≤ Sub'
+                      : valueMode === 'percentage'
+                      ? '↗ Creștere (+%)'
+                      : '≥ Peste'}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* Target Input & Note */}
+        <View style={styles.formInputsRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+              {valueMode === 'percentage'
+                ? 'Procent țintă (%)'
+                : metric === 'rsi'
+                ? 'Prag RSI (0 - 100)'
+                : `Preț țintă${selectedQuote?.currency ? ` (${selectedQuote.currency})` : ''}`}
+            </Text>
+            <TextInput
+              testID="trigger-target-input"
+              style={[
+                styles.input,
+                {
+                  color: colors.text,
+                  backgroundColor: isBlack ? '#0F172A' : '#F8FAFC',
+                  borderColor: colors.cardBorder,
+                },
+              ]}
+              placeholder={valueMode === 'percentage' ? 'ex: 5' : metric === 'rsi' ? 'ex: 35' : 'ex: 180.50'}
+              placeholderTextColor={colors.textMuted}
+              value={targetInput}
+              onChangeText={setTargetInput}
+              keyboardType="decimal-pad"
+            />
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Notă (opțional)</Text>
+            <TextInput
+              style={[
+                styles.input,
+                {
+                  color: colors.text,
+                  backgroundColor: isBlack ? '#0F172A' : '#F8FAFC',
+                  borderColor: colors.cardBorder,
+                },
+              ]}
+              placeholder="ex: Zona de suport"
+              placeholderTextColor={colors.textMuted}
+              value={noteInput}
+              onChangeText={setNoteInput}
+            />
+          </View>
+        </View>
+
+        {valueMode === 'percentage' && (
+          <Text style={[styles.previewText, { color: '#3B82F6' }]}>
+            {currentMetricReference !== null
+              ? `Referință curentă: ${currentMetricReference.toFixed(metric === 'rsi' ? 1 : 2)}${
+                  previewEffectiveTarget !== null
+                    ? ` → Prag calculat: ${condition === 'above' ? '≥' : '≤'} ${previewEffectiveTarget.toFixed(
+                        metric === 'rsi' ? 1 : 2
+                      )}`
+                    : ''
+                }`
+              : 'Selectează un simbol cu cotație activă pentru a calcula pragul procentual.'}
+          </Text>
+        )}
+
+        {/* Discord Option (Enabled by default) + Save */}
+        <View style={styles.formFooterRow}>
+          <TouchableOpacity
+            testID="trigger-discord-toggle"
+            style={[
+              styles.discordToggleBtn,
+              {
+                backgroundColor: sendToDiscord
+                  ? isBlack
+                    ? 'rgba(88, 101, 242, 0.22)'
+                    : '#EEF2FF'
+                  : isBlack
+                  ? '#0F172A'
+                  : '#F1F5F9',
+                borderColor: sendToDiscord ? '#5865F2' : colors.cardBorder,
+              },
+            ]}
+            onPress={() => setSendToDiscord((prev) => !prev)}
+            activeOpacity={0.8}
+          >
+            <Text
+              style={{
+                color: sendToDiscord ? '#5865F2' : colors.textMuted,
+                fontSize: 12,
+                fontWeight: '700',
+              }}
+            >
+              {sendToDiscord ? '☑ Trimite și pe Discord' : '☐ Fără notificare Discord'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            testID="trigger-save-btn"
+            style={[styles.saveTriggerBtn, isSaving && styles.btnDisabled]}
+            onPress={handleCreateTrigger}
+            disabled={isSaving}
+            activeOpacity={0.8}
+          >
+            {isSaving ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.saveTriggerText}>💾 Salvează Trigger</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Trigger List */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.cardBorder },
+        ]}
+      >
+        <View style={styles.listHeaderRow}>
+          <Text style={[styles.cardTitle, { color: colors.text }]}>
+            📋 Triggere Setate ({triggers.length})
+          </Text>
+        </View>
+
+        <View style={styles.filterRow}>
+          {([
+            { id: 'all', label: `Toate (${counts.all})` },
+            { id: 'active', label: `Active (${counts.active})` },
+            { id: 'triggered', label: `Declanșate (${counts.triggered})` },
+            { id: 'paused', label: `Oprite (${counts.paused})` },
+          ] as { id: TriggerFilter; label: string }[]).map((tab) => {
+            const active = filter === tab.id;
+            return (
+              <TouchableOpacity
+                key={tab.id}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: active
+                      ? '#3B82F6'
+                      : isBlack
+                      ? '#0F172A'
+                      : '#F1F5F9',
+                  },
+                ]}
+                onPress={() => setFilter(tab.id)}
+              >
+                <Text
+                  style={{
+                    color: active ? '#FFFFFF' : colors.textMuted,
+                    fontSize: 11,
+                    fontWeight: '700',
+                  }}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {isLoading ? (
+          <ActivityIndicator size="large" color="#3B82F6" style={{ marginVertical: 20 }} />
+        ) : filteredTriggers.length === 0 ? (
+          <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+            Nu există triggere în această categorie.
+          </Text>
+        ) : (
+          <View style={styles.triggerList}>
+            {filteredTriggers.map((rule) => {
+              const statusColor = rule.enabled
+                ? '#10B981'
+                : rule.triggeredAt
+                ? '#F59E0B'
+                : colors.textMuted;
+              const statusLabel = rule.enabled
+                ? 'ACTIV'
+                : rule.triggeredAt
+                ? 'DECLANȘAT'
+                : 'OPRIT';
+
+              return (
+                <View
+                  key={rule.id}
+                  testID={`trigger-item-${rule.symbol}`}
+                  style={[
+                    styles.triggerItem,
+                    {
+                      backgroundColor: isBlack ? '#0F172A' : '#F8FAFC',
+                      borderColor: rule.triggeredAt ? '#F59E0B' : colors.cardBorder,
+                    },
+                  ]}
+                >
+                  <View style={styles.triggerTopRow}>
+                    <View style={styles.triggerTitleLeft}>
+                      <Text style={[styles.triggerSym, { color: colors.text }]}>{rule.symbol}</Text>
+                      <View style={styles.metricBadge}>
+                        <Text style={styles.metricBadgeText}>
+                          {rule.metric === 'rsi' ? 'RSI' : 'PREȚ'}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.statusPill,
+                          { borderColor: statusColor },
+                        ]}
+                      >
+                        <Text style={[styles.statusPillText, { color: statusColor }]}>
+                          {statusLabel}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <TouchableOpacity
+                      onPress={() => handleDelete(rule.id)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      accessibilityLabel={`Șterge trigger ${rule.symbol}`}
+                    >
+                      <Text style={styles.deleteIcon}>🗑</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={[styles.triggerDesc, { color: colors.text }]}>
+                    {formatTargetDescription(rule)}
+                  </Text>
+
+                  {rule.note ? (
+                    <Text style={[styles.triggerNote, { color: colors.textMuted }]}>
+                      📝 {rule.note}
+                    </Text>
+                  ) : null}
+
+                  <View style={styles.triggerMetaRow}>
+                    {typeof rule.lastValue === 'number' && (
+                      <Text style={[styles.triggerMetaText, { color: colors.textMuted }]}>
+                        Ultima valoare: {rule.lastValue.toFixed(rule.metric === 'rsi' ? 1 : 2)}
+                      </Text>
+                    )}
+                    {rule.triggeredAt && (
+                      <Text style={[styles.triggerMetaText, { color: '#F59E0B' }]}>
+                        Declanșat: {new Date(rule.triggeredAt).toLocaleString('ro-RO')}
+                      </Text>
+                    )}
+                  </View>
+
+                  <View style={styles.triggerActionsRow}>
+                    <TouchableOpacity
+                      style={[
+                        styles.actionChip,
+                        {
+                          borderColor: rule.sendToDiscord ? '#5865F2' : colors.cardBorder,
+                          backgroundColor: rule.sendToDiscord
+                            ? 'rgba(88, 101, 242, 0.14)'
+                            : 'transparent',
+                        },
+                      ]}
+                      onPress={() => handleToggleDiscord(rule)}
+                    >
+                      <Text
+                        style={{
+                          color: rule.sendToDiscord ? '#5865F2' : colors.textMuted,
+                          fontSize: 11,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {rule.sendToDiscord ? '🔔 Discord ON' : '🔕 Discord OFF'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.actionChip,
+                        {
+                          borderColor: rule.enabled ? '#EF4444' : '#10B981',
+                        },
+                      ]}
+                      onPress={() => handleToggleEnabled(rule)}
+                    >
+                      <Text
+                        style={{
+                          color: rule.enabled ? '#EF4444' : '#10B981',
+                          fontSize: 11,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {rule.enabled
+                          ? '⏸ Oprește'
+                          : rule.triggeredAt
+                          ? '🔄 Re-armează'
+                          : '▶ Activează'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  content: { padding: 14, gap: 14, paddingBottom: 90 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  headerTextCol: { flex: 1, minWidth: 200 },
+  title: { fontSize: 20, fontWeight: '800' },
+  subtitle: { fontSize: 12, marginTop: 2 },
+  checkNowBtn: {
+    backgroundColor: '#3B82F6',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  checkNowText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  btnDisabled: { opacity: 0.6 },
+  statusBanner: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+  },
+  card: {
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 14,
+    gap: 12,
+  },
+  cardTitle: { fontSize: 16, fontWeight: '800' },
+  searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  searchInput: { flex: 1 },
+  input: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+  },
+  selectDirectBtn: {
+    backgroundColor: '#3B82F6',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  selectDirectText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  searchingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchDropdown: {
+    borderWidth: 1,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  searchResultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  searchSym: { fontSize: 13, fontWeight: '800' },
+  searchName: { fontSize: 11 },
+  searchMeta: { fontSize: 11, fontWeight: '600' },
+  selectedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    gap: 8,
+  },
+  selectedSymTitle: { fontSize: 14, fontWeight: '800' },
+  segmentsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  segmentCol: { flex: 1, minWidth: 150, gap: 4 },
+  fieldLabel: { fontSize: 11, fontWeight: '700' },
+  pillGroup: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    padding: 3,
+    gap: 4,
+  },
+  pillBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  pillText: { fontSize: 12, fontWeight: '700' },
+  formInputsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  previewText: { fontSize: 12, fontWeight: '700' },
+  formFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  discordToggleBtn: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  saveTriggerBtn: {
+    backgroundColor: '#10B981',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  saveTriggerText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  listHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  filterChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: 18 },
+  triggerList: { gap: 10 },
+  triggerItem: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  triggerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  triggerTitleLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  triggerSym: { fontSize: 15, fontWeight: '800' },
+  metricBadge: {
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  metricBadgeText: { color: '#3B82F6', fontSize: 10, fontWeight: '800' },
+  statusPill: {
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+    borderRadius: 6,
+  },
+  statusPillText: { fontSize: 10, fontWeight: '800' },
+  deleteIcon: { fontSize: 16 },
+  triggerDesc: { fontSize: 13, fontWeight: '700' },
+  triggerNote: { fontSize: 12 },
+  triggerMetaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  triggerMetaText: { fontSize: 11, fontWeight: '600' },
+  triggerActionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  actionChip: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+});

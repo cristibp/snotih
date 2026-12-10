@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -387,8 +388,8 @@ export default function WatchlistScreen({
               {(['detail', 'grid', 'compare'] as ViewMode[]).map((mode) => {
                 const active = viewMode === mode;
                 const label = isCompactMobileBar
-                  ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Blmg' : 'Comp.'
-                  : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ';
+                  ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comp.'
+                  : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comparativ';
                 return (
                   <TouchableOpacity
                     key={mode}
@@ -400,7 +401,7 @@ export default function WatchlistScreen({
                     onPress={() => setViewMode(mode)}
                     activeOpacity={0.7}
                     accessibilityRole="button"
-                    accessibilityLabel={mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ'}
+                    accessibilityLabel={mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comparativ'}
                   >
                     <Text
                       style={[
@@ -895,7 +896,7 @@ export default function WatchlistScreen({
                   onPress={() => setViewMode(viewMode === 'grid' ? 'detail' : 'grid')}
                   activeOpacity={0.7}
                   accessibilityRole="button"
-                  accessibilityLabel="Comuta afisare multi-grafic favorite stil Bloomberg"
+                  accessibilityLabel="Comuta afisare multi-grafic favorite stil Grid"
                 >
                   <Text style={styles.setupIconText}>▦</Text>
                 </TouchableOpacity>
@@ -1114,7 +1115,7 @@ export default function WatchlistScreen({
                       },
                     ]}
                   >
-                    {mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Bloomberg' : 'Comparativ'}
+                    {mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comparativ'}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -1623,9 +1624,9 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   floatingKioskExitBtn: {
-    position: 'absolute',
-    bottom: 12,
-    right: 12,
+    position: Platform.OS === 'web' ? ('fixed' as any) : 'absolute',
+    bottom: 20,
+    right: 16,
     backgroundColor: '#EF4444',
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -1634,8 +1635,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 3 },
-    elevation: 8,
-    zIndex: 9999,
+    elevation: 10,
+    zIndex: 100001,
   },
   floatingKioskExitText: {
     color: '#FFFFFF',

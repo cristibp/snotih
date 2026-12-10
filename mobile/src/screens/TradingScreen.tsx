@@ -11,13 +11,21 @@ import {
 } from 'react-native';
 import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import {
+  checkTriggersNow,
+  createTriggerRule,
+  deleteTriggerRule,
   fetchAlertsStatus,
-  fetchAlertSymbols,
-  resetAlertSymbols,
+  fetchTriggers,
   triggerAlertsCheck,
-  updateAlertSymbols,
+  updateTriggerRule,
 } from '../api/client';
-import { AlertCheckResponse, AlertsStatusResponse, RsiSymbolResult, RsiSymbolsConfig, VixAlertResult } from '../api/types';
+import {
+  AlertCheckResponse,
+  RsiSymbolResult,
+  TriggerNotification,
+  TriggerRule,
+  VixAlertResult,
+} from '../api/types';
 import buildInfo from '../constants/buildInfo.json';
 
 import { useTheme } from '../theme/ThemeContext';
@@ -26,11 +34,17 @@ export const RSI_POLLING_SECONDS = 120;
 
 interface TradingScreenProps {
   isActive?: boolean;
+  onNotificationsFired?: (notifications: TriggerNotification[]) => void;
+  onOpenTriggersTab?: () => void;
 }
 
-export default function TradingScreen({ isActive = true }: TradingScreenProps) {
+export default function TradingScreen({
+  isActive = true,
+  onNotificationsFired,
+  onOpenTriggersTab,
+}: TradingScreenProps) {
   const { colors, isBlack } = useTheme();
-  const [config, setConfig] = useState<RsiSymbolsConfig | null>(null);
+  const [rsiTriggers, setRsiTriggers] = useState<TriggerRule[]>([]);
   const [rsiResults, setRsiResults] = useState<RsiSymbolResult[]>([]);
   const [vixResult, setVixResult] = useState<VixAlertResult | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -51,19 +65,19 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
   const isBackgroundedRef = useRef<boolean>(false);
   const lastFetchedTimestampRef = useRef<number>(Date.now());
 
-  // Stare pentru editarea listei de simboluri
-  const [symbolChips, setSymbolChips] = useState<string[]>([]);
+  // Stare pentru adaugare trigger RSI nou (persisted pe GitHub)
   const [newSymbolInput, setNewSymbolInput] = useState<string>('');
+  const [newRsiThreshold, setNewRsiThreshold] = useState<string>('40');
+  const [newSendToDiscord, setNewSendToDiscord] = useState<boolean>(true);
 
   const loadData = useCallback(async () => {
     setErrorMessage(null);
     try {
-      const [symbolsData, statusData] = await Promise.all([
-        fetchAlertSymbols(),
+      const [allTriggers, statusData] = await Promise.all([
+        fetchTriggers(false),
         fetchAlertsStatus(),
       ]);
-      setConfig(symbolsData);
-      setSymbolChips(symbolsData.symbols);
+      setRsiTriggers(allTriggers.filter((t) => t.metric === 'rsi'));
       setRsiResults(statusData.results);
       if (statusData.vix) {
         setVixResult(statusData.vix);
@@ -193,72 +207,67 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
     await loadData();
   }, [loadData]);
 
-  const handleAddSymbol = () => {
+  const handleAddRsiTrigger = async () => {
     const clean = newSymbolInput.trim().toUpperCase();
     if (!clean) return;
-
-    if (symbolChips.includes(clean)) {
-      Alert.alert('Simbol existent', `Simbolul ${clean} este deja în listă.`);
-      return;
-    }
-
-    setSymbolChips([...symbolChips, clean]);
-    setNewSymbolInput('');
-  };
-
-  const handleRemoveSymbol = (sym: string) => {
-    if (symbolChips.length <= 1) {
-      Alert.alert('Atenție', 'Trebuie să păstrezi cel puțin un simbol în listă.');
-      return;
-    }
-    setSymbolChips(symbolChips.filter((s) => s !== sym));
-  };
-
-  const handleSaveSymbols = async () => {
-    if (symbolChips.length === 0) {
-      Alert.alert('Eroare', 'Lista de simboluri nu poate fi goală.');
+    const threshold = Number(newRsiThreshold.replace(',', '.'));
+    if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 100) {
+      Alert.alert('Prag invalid', 'Introdu un prag RSI valid între 1 și 100.');
       return;
     }
 
     setIsSaving(true);
     setErrorMessage(null);
     try {
-      const updatedConfig = await updateAlertSymbols(symbolChips);
-      setConfig(updatedConfig);
-      setSymbolChips(updatedConfig.symbols);
-
-      // Reincarcam valorile dupa actualizarea listei
-      const statusData = await fetchAlertsStatus();
-      setRsiResults(statusData.results);
-      if (statusData.vix) setVixResult(statusData.vix);
-
-      Alert.alert('Succes', 'Lista de simboluri a fost salvată pe server.');
+      const created = await createTriggerRule({
+        symbol: clean,
+        metric: 'rsi',
+        valueMode: 'absolute',
+        condition: 'below',
+        targetValue: threshold,
+        sendToDiscord: newSendToDiscord,
+        enabled: true,
+        note: `RSI ≤ ${threshold}`,
+      });
+      setRsiTriggers((prev) => [created, ...prev]);
+      setNewSymbolInput('');
     } catch (err: any) {
-      console.error('Eroare la salvarea simbolurilor:', err);
-      setErrorMessage(err?.message || 'Salvarea simbolurilor a eșuat.');
+      setErrorMessage(err?.message || 'Nu s-a putut adăuga triggerul RSI.');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleResetToEnv = async () => {
-    setIsSaving(true);
-    setErrorMessage(null);
+  const handleToggleTriggerDiscord = async (rule: TriggerRule) => {
     try {
-      const resetConfig = await resetAlertSymbols();
-      setConfig(resetConfig);
-      setSymbolChips(resetConfig.symbols);
-
-      const statusData = await fetchAlertsStatus();
-      setRsiResults(statusData.results);
-      if (statusData.vix) setVixResult(statusData.vix);
-
-      Alert.alert('Resetat', 'Lista a fost resetată la valorile implicite din variabilele de mediu.');
+      const updated = await updateTriggerRule(rule.id, {
+        sendToDiscord: !rule.sendToDiscord,
+      });
+      setRsiTriggers((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     } catch (err: any) {
-      console.error('Eroare la resetarea simbolurilor:', err);
-      setErrorMessage(err?.message || 'Resetarea simbolurilor a eșuat.');
-    } finally {
-      setIsSaving(false);
+      setErrorMessage(err?.message || 'Actualizarea Discord a eșuat.');
+    }
+  };
+
+  const handleToggleTriggerEnabled = async (rule: TriggerRule) => {
+    try {
+      const isRearm = Boolean(rule.triggeredAt) && !rule.enabled;
+      const updated = await updateTriggerRule(rule.id, {
+        enabled: !rule.enabled,
+        resetTriggered: isRearm,
+      });
+      setRsiTriggers((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Actualizarea triggerului a eșuat.');
+    }
+  };
+
+  const handleDeleteTrigger = async (id: string) => {
+    try {
+      await deleteTriggerRule(id);
+      setRsiTriggers((prev) => prev.filter((t) => t.id !== id));
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Ștergerea triggerului a eșuat.');
     }
   };
 
@@ -266,8 +275,20 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
     setCheckingMode('send');
     setErrorMessage(null);
     try {
-      const checkRes = await triggerAlertsCheck();
-      setLastCheckResponse(checkRes);
+      const [triggerSummary, checkRes] = await Promise.all([
+        checkTriggersNow(),
+        triggerAlertsCheck(),
+      ]);
+      setRsiTriggers(triggerSummary.triggers.filter((t) => t.metric === 'rsi'));
+      if (triggerSummary.notifications.length > 0 && onNotificationsFired) {
+        onNotificationsFired(triggerSummary.notifications);
+      }
+      setLastCheckResponse({
+        ...checkRes,
+        totalTriggered: checkRes.totalTriggered + triggerSummary.totalTriggered,
+        discordNotified: checkRes.discordNotified || triggerSummary.discordNotifiedCount > 0,
+        discordDetails: `Triggere verificate: ${triggerSummary.totalChecked} (declanșate: ${triggerSummary.totalTriggered}, Discord: ${triggerSummary.discordNotifiedCount}). ${checkRes.discordDetails}`,
+      });
       setRsiResults(checkRes.results);
       if (checkRes.vix) setVixResult(checkRes.vix);
       setLastPolledAt(new Date());
@@ -290,7 +311,6 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
       const vixTriggered = Boolean(statusData.vix && statusData.vix.thresholdSurpassed);
       const totalTriggered = triggeredRsi.length + (vixTriggered ? 1 : 0);
 
-      setConfig(statusData.config);
       setRsiResults(statusData.results);
       if (statusData.vix) {
         setVixResult(statusData.vix);
@@ -714,7 +734,7 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
         );
       })}
 
-      {/* Sectiunea Configurare / Suprascriere Simboluri */}
+      {/* Sectiunea Triggere RSI (Persistență GitHub + Verificare la 10 min) */}
       <View
         style={[
           styles.configCard,
@@ -726,14 +746,12 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
         ]}
       >
         <View style={styles.configHeaderRow}>
-          <Text style={[styles.configTitle, { color: colors.text }]}>⚙️ Configurare Watchlist RSI</Text>
+          <Text style={[styles.configTitle, { color: colors.text }]}>🎯 Triggere RSI (GitHub)</Text>
           <View
             style={[
               styles.statusChip,
               {
-                backgroundColor: config?.isOverridden
-                  ? isBlack ? 'rgba(245, 158, 11, 0.2)' : '#FEF3C7'
-                  : isBlack ? 'rgba(99, 102, 241, 0.2)' : '#E0E7FF',
+                backgroundColor: isBlack ? 'rgba(16, 185, 129, 0.2)' : '#ECFDF5',
               },
             ]}
           >
@@ -741,37 +759,54 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
               style={[
                 styles.statusChipText,
                 {
-                  color: config?.isOverridden
-                    ? isBlack ? '#FBBF24' : '#B45309'
-                    : isBlack ? '#A5B4FC' : '#3730A3',
+                  color: isBlack ? '#34D399' : '#047857',
                 },
               ]}
             >
-              {config?.isOverridden ? 'Suprascris din Frontend' : 'Implicit din .env'}
+              Verificare 10 min • GitHub
             </Text>
           </View>
         </View>
 
         <Text style={[styles.configSubtitle, { color: colors.textMuted }]}>
-          Poți adăuga sau șterge ETF-uri/acțiuni (ex: WEBN, IWDA, CSPX.L, VWCE.DE). Modificările suprascriu variabilele de mediu.
+          Triggerele RSI sunt salvate pe GitHub și verificate automat la fiecare 10 minute. Poți configura notificarea Discord per trigger.
         </Text>
 
-        {/* Chips lista curenta */}
+        {/* Lista triggere RSI curente */}
         <View style={styles.chipsContainer}>
-          {symbolChips.map((sym) => (
+          {rsiTriggers.map((rule) => (
             <View
-              key={sym}
+              key={rule.id}
               style={[
                 styles.chip,
                 {
                   backgroundColor: colors.chipBackground,
-                  borderColor: colors.chipBorder,
+                  borderColor: rule.triggeredAt ? '#F59E0B' : colors.chipBorder,
                 },
               ]}
             >
-              <Text style={[styles.chipText, { color: colors.chipText }]}>{sym}</Text>
+              <Text style={[styles.chipText, { color: colors.chipText }]}>
+                {rule.symbol} ({rule.condition === 'above' ? '≥' : '≤'} {rule.targetValue}
+                {rule.valueMode === 'percentage' ? '%' : ''})
+              </Text>
               <TouchableOpacity
-                onPress={() => handleRemoveSymbol(sym)}
+                onPress={() => handleToggleTriggerDiscord(rule)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Text style={{ fontSize: 12, marginLeft: 4 }}>
+                  {rule.sendToDiscord ? '🔔' : '🔕'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => handleToggleTriggerEnabled(rule)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Text style={{ fontSize: 12, marginLeft: 4 }}>
+                  {rule.enabled ? '⏸' : rule.triggeredAt ? '🔄' : '▶'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => handleDeleteTrigger(rule.id)}
                 style={[styles.chipRemoveBtn, { backgroundColor: colors.chipRemoveBtn }]}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -781,7 +816,7 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
           ))}
         </View>
 
-        {/* Input adaugare simbol nou */}
+        {/* Input adaugare trigger RSI nou */}
         <View style={styles.inputRow}>
           <TextInput
             style={[
@@ -790,50 +825,79 @@ export default function TradingScreen({ isActive = true }: TradingScreenProps) {
                 backgroundColor: colors.inputBackground,
                 borderColor: colors.inputBorder,
                 color: colors.inputText,
+                flex: 2,
               },
             ]}
-            placeholder="Adaugă simbol (ex: WEBN, IWDA, VWCE.DE)"
+            placeholder="Simbol (ex: WEBN.DE)"
             placeholderTextColor={colors.inputPlaceholder}
             value={newSymbolInput}
             onChangeText={setNewSymbolInput}
             autoCapitalize="characters"
-            onSubmitEditing={handleAddSymbol}
+            onSubmitEditing={handleAddRsiTrigger}
           />
-          <TouchableOpacity style={styles.addButton} onPress={handleAddSymbol} activeOpacity={0.8}>
+          <TextInput
+            style={[
+              styles.textInput,
+              {
+                backgroundColor: colors.inputBackground,
+                borderColor: colors.inputBorder,
+                color: colors.inputText,
+                width: 72,
+                flex: 0,
+              },
+            ]}
+            placeholder="RSI"
+            placeholderTextColor={colors.inputPlaceholder}
+            value={newRsiThreshold}
+            onChangeText={setNewRsiThreshold}
+            keyboardType="decimal-pad"
+          />
+          <TouchableOpacity
+            style={[styles.addButton, isSaving && styles.buttonDisabled]}
+            onPress={handleAddRsiTrigger}
+            disabled={isSaving}
+            activeOpacity={0.8}
+          >
             <Text style={styles.addButtonText}>+ Adaugă</Text>
           </TouchableOpacity>
         </View>
 
-        {/* Butoane Salvare / Resetare */}
+        {/* Discord default ON toggle + link spre pagina dedicata Triggere */}
         <View style={styles.configButtonsRow}>
-          <TouchableOpacity
-            style={[styles.saveButton, isSaving && styles.buttonDisabled]}
-            onPress={handleSaveSymbols}
-            disabled={isSaving}
-            activeOpacity={0.8}
-          >
-            {isSaving ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Text style={styles.saveButtonText}>💾 Salvează Modificările</Text>
-            )}
-          </TouchableOpacity>
-
           <TouchableOpacity
             style={[
               styles.resetButton,
               {
-                backgroundColor: colors.chipBackground,
-                borderColor: colors.chipBorder,
+                backgroundColor: newSendToDiscord
+                  ? isBlack
+                    ? 'rgba(88, 101, 242, 0.2)'
+                    : '#EEF2FF'
+                  : colors.chipBackground,
+                borderColor: newSendToDiscord ? '#5865F2' : colors.chipBorder,
               },
-              isSaving && styles.buttonDisabled,
             ]}
-            onPress={handleResetToEnv}
-            disabled={isSaving}
+            onPress={() => setNewSendToDiscord((prev) => !prev)}
             activeOpacity={0.8}
           >
-            <Text style={[styles.resetButtonText, { color: colors.textMuted }]}>🔄 Reset la ENV Defaults</Text>
+            <Text
+              style={[
+                styles.resetButtonText,
+                { color: newSendToDiscord ? '#5865F2' : colors.textMuted },
+              ]}
+            >
+              {newSendToDiscord ? '☑ Discord ON (implicit)' : '☐ Discord OFF'}
+            </Text>
           </TouchableOpacity>
+
+          {onOpenTriggersTab && (
+            <TouchableOpacity
+              style={styles.saveButton}
+              onPress={onOpenTriggersTab}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.saveButtonText}>🎯 Căutare & Triggere Preț/RSI</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 

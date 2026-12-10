@@ -492,5 +492,60 @@ export interface CompositeScoreResponse {
   };
 }
 
+// ─── Price & RSI Triggers (GitHub-backed) ───
+
+export type TriggerMetric = 'price' | 'rsi';
+export type TriggerValueMode = 'absolute' | 'percentage';
+export type TriggerCondition = 'above' | 'below';
+
+export interface TriggerRule {
+  id: string;
+  symbol: string;
+  name?: string;
+  currency?: string;
+  metric: TriggerMetric;
+  valueMode: TriggerValueMode;
+  condition: TriggerCondition;
+  targetValue: number;
+  referenceValue?: number | null;
+  effectiveTarget?: number | null;
+  sendToDiscord: boolean;
+  enabled: boolean;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+  lastCheckedAt?: string | null;
+  lastValue?: number | null;
+  triggeredAt?: string | null;
+  lastTriggeredValue?: number | null;
+}
+
+export interface TriggerNotification {
+  id: string;
+  triggerId: string;
+  symbol: string;
+  name?: string;
+  currency?: string;
+  metric: TriggerMetric;
+  valueMode: TriggerValueMode;
+  condition: TriggerCondition;
+  targetValue: number;
+  effectiveTarget: number;
+  actualValue: number;
+  sendToDiscord: boolean;
+  discordNotified: boolean;
+  message: string;
+  triggeredAt: string;
+}
+
+export interface TriggerCheckSummary {
+  timestamp: string;
+  totalChecked: number;
+  totalTriggered: number;
+  discordNotifiedCount: number;
+  notifications: TriggerNotification[];
+  triggers: TriggerRule[];
+}
+
 
 

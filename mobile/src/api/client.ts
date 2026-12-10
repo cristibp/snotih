@@ -18,6 +18,12 @@ import {
   FavoriteList,
   FavoriteListsFile,
   CompositeScoreResponse,
+  TriggerRule,
+  TriggerMetric,
+  TriggerValueMode,
+  TriggerCondition,
+  TriggerNotification,
+  TriggerCheckSummary,
 } from './types';
 
 // Inlocuieste cu URL-ul real oferit de Render dupa deployment.
@@ -493,6 +499,101 @@ export async function fetchCompositeScore(
     );
   }
   return (await response.json()) as CompositeScoreResponse;
+}
+
+// ─── Price & RSI Triggers (GitHub-backed) ───
+
+export async function fetchTriggers(forceRefresh: boolean = false): Promise<TriggerRule[]> {
+  const query = forceRefresh ? '?refresh=true' : '';
+  const response = await fetch(`${API_BASE_URL}/api/triggers${query}`);
+  if (!response.ok) {
+    throw new Error(`Nu s-au putut prelua triggerele (status ${response.status})`);
+  }
+  const data = (await response.json()) as { triggers: TriggerRule[] };
+  return data.triggers || [];
+}
+
+export interface CreateTriggerPayload {
+  symbol: string;
+  name?: string;
+  currency?: string;
+  metric: TriggerMetric;
+  valueMode: TriggerValueMode;
+  condition: TriggerCondition;
+  targetValue: number;
+  referenceValue?: number | null;
+  sendToDiscord?: boolean;
+  enabled?: boolean;
+  note?: string;
+}
+
+export async function createTriggerRule(payload: CreateTriggerPayload): Promise<TriggerRule> {
+  const response = await fetch(`${API_BASE_URL}/api/triggers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error((body as any)?.error || `Nu s-a putut crea triggerul (status ${response.status})`);
+  }
+  return (await response.json()) as TriggerRule;
+}
+
+export async function updateTriggerRule(
+  id: string,
+  patch: Partial<{
+    metric: TriggerMetric;
+    valueMode: TriggerValueMode;
+    condition: TriggerCondition;
+    targetValue: number;
+    referenceValue: number | null;
+    sendToDiscord: boolean;
+    enabled: boolean;
+    note: string;
+    resetTriggered: boolean;
+  }>
+): Promise<TriggerRule> {
+  const response = await fetch(`${API_BASE_URL}/api/triggers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error((body as any)?.error || `Nu s-a putut actualiza triggerul (status ${response.status})`);
+  }
+  return (await response.json()) as TriggerRule;
+}
+
+export async function deleteTriggerRule(id: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/triggers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!response.ok) {
+    throw new Error(`Nu s-a putut sterge triggerul (status ${response.status})`);
+  }
+}
+
+export async function checkTriggersNow(): Promise<TriggerCheckSummary> {
+  const response = await fetch(`${API_BASE_URL}/api/triggers/check`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Verificarea triggerelor a esuat (status ${response.status})`);
+  }
+  return (await response.json()) as TriggerCheckSummary;
+}
+
+export async function fetchTriggerNotifications(sinceIso?: string): Promise<TriggerNotification[]> {
+  const query = sinceIso ? `?since=${encodeURIComponent(sinceIso)}` : '';
+  const response = await fetch(`${API_BASE_URL}/api/triggers/notifications${query}`);
+  if (!response.ok) {
+    throw new Error(`Eroare la preluarea notificarilor (status ${response.status})`);
+  }
+  const data = (await response.json()) as { notifications: TriggerNotification[] };
+  return data.notifications || [];
 }
 
 

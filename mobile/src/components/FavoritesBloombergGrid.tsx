@@ -1098,7 +1098,7 @@ export default function FavoritesBloombergGrid({
           <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
             {isKiosk
               ? 'Panou de monitorizare a cotațiilor în timp real • Mod Kiosk Terminal'
-              : 'Evoluție comparativă compactă & cotații stil Bloomberg Terminal'}
+              : 'Evoluție comparativă compactă & cotații stil Grid Terminal'}
           </Text>
         </View>
 
