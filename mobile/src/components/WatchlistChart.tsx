@@ -22,6 +22,7 @@ import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, MarketEvent, MarketQuote, WatchlistVolumeSummary } from '../api/types';
 import { computeChartMeasurement } from '../services/chartMeasure';
 import { useTheme } from '../theme/ThemeContext';
+import ClockBatteryBadges from './ClockBatteryBadges';
 import WatchlistVolumeMetrics, { formatVolume } from './WatchlistVolumeMetrics';
 
 interface WatchlistChartProps {
@@ -740,6 +741,11 @@ export default function WatchlistChart({
                 </Text>
               </TouchableOpacity>
             )}
+            <ClockBatteryBadges
+              showClock={containerWidth >= 340}
+              showBattery={isKiosk && containerWidth >= 420}
+              isKiosk={isKiosk}
+            />
           </View>
 
           {hasFavNavigation && favorites && (

@@ -508,6 +508,7 @@ export default function WatchlistScreen({
                 isRefreshing={isRefreshing}
                 onSelectInterval={setPollingInterval}
                 onManualRefresh={manualRefresh}
+                showClock={!isCompactMobileBar}
               />
             </View>
           </View>
@@ -691,6 +692,15 @@ export default function WatchlistScreen({
               onRemoveSymbol={(sym) => removeSymbols([sym])}
               onOpenAddModal={(q) => openSetupModal(q || '')}
               allLists={allLists}
+              activeListId={activeListId}
+              defaultListId={defaultListId}
+              allPinnedCount={allPinnedSymbols.length}
+              listsSaving={listsSaving}
+              onSwitchList={switchList}
+              onCreateList={createList}
+              onDeleteList={deleteListById}
+              onUpdateList={updateListMeta}
+              onSetDefaultList={setDefault}
               onSwitchListAndSelect={(listId, sym) => {
                 switchList(listId);
                 setSelectedSymbol(sym);
@@ -1241,6 +1251,9 @@ export default function WatchlistScreen({
                 isRefreshing={isRefreshing}
                 onSelectInterval={setPollingInterval}
                 onManualRefresh={manualRefresh}
+                showClock={width >= 560}
+                showBattery={isKiosk && width >= 620}
+                isKiosk={isKiosk}
               />
             </View>
           </View>
@@ -1266,6 +1279,15 @@ export default function WatchlistScreen({
               onRemoveSymbol={(sym) => removeSymbols([sym])}
               onOpenAddModal={(q) => openSetupModal(q || '')}
               allLists={allLists}
+              activeListId={activeListId}
+              defaultListId={defaultListId}
+              allPinnedCount={allPinnedSymbols.length}
+              listsSaving={listsSaving}
+              onSwitchList={switchList}
+              onCreateList={createList}
+              onDeleteList={deleteListById}
+              onUpdateList={updateListMeta}
+              onSetDefaultList={setDefault}
               onSwitchListAndSelect={(listId, sym) => {
                 switchList(listId);
                 setSelectedSymbol(sym);

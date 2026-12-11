@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   RefreshControl,
   StyleSheet,
   Text,
@@ -72,6 +73,20 @@ export default function TriggersScreen({
   const [targetInput, setTargetInput] = useState<string>('');
   const [sendToDiscord, setSendToDiscord] = useState<boolean>(true); // enabled by default
   const [noteInput, setNoteInput] = useState<string>('');
+
+  // Edit trigger modal state
+  const [editingRule, setEditingRule] = useState<TriggerRule | null>(null);
+  const [editMetric, setEditMetric] = useState<TriggerMetric>('price');
+  const [editValueMode, setEditValueMode] = useState<TriggerValueMode>('absolute');
+  const [editCondition, setEditCondition] = useState<TriggerCondition>('below');
+  const [editTargetInput, setEditTargetInput] = useState<string>('');
+  const [editNoteInput, setEditNoteInput] = useState<string>('');
+  const [editSendToDiscord, setEditSendToDiscord] = useState<boolean>(true);
+  const [editResetTriggered, setEditResetTriggered] = useState<boolean>(false);
+  const [editQuote, setEditQuote] = useState<MarketQuote | null>(null);
+  const [isLoadingEditQuote, setIsLoadingEditQuote] = useState<boolean>(false);
+  const [isUpdating, setIsUpdating] = useState<boolean>(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const searchTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -160,22 +175,62 @@ export default function TriggersScreen({
     };
   }, [searchQuery]);
 
-  const currentMetricReference = useMemo(() => {
-    if (!selectedQuote || selectedQuote.price <= 0) return null;
-    if (metric === 'rsi') {
-      return typeof selectedQuote.rsi14 === 'number' ? selectedQuote.rsi14 : null;
+  const getMetricReference = (quote: MarketQuote | null, m: TriggerMetric): number | null => {
+    if (!quote || quote.price <= 0) return null;
+    if (m === 'rsi') {
+      return typeof quote.rsi14 === 'number' ? quote.rsi14 : null;
     }
-    return typeof selectedQuote.price === 'number' ? selectedQuote.price : null;
-  }, [selectedQuote, metric]);
+    return typeof quote.price === 'number' ? quote.price : null;
+  };
 
-  const previewEffectiveTarget = useMemo(() => {
-    const num = Number(targetInput.replace(',', '.'));
+  const computeEffectiveTargetPreview = (
+    rawTarget: string,
+    mode: TriggerValueMode,
+    cond: TriggerCondition,
+    refValue: number | null
+  ): number | null => {
+    const num = Number(rawTarget.replace(',', '.'));
     if (!Number.isFinite(num) || num <= 0) return null;
-    if (valueMode === 'absolute') return num;
-    if (currentMetricReference === null || currentMetricReference <= 0) return null;
-    const factor = condition === 'above' ? 1 + num / 100 : 1 - num / 100;
-    return currentMetricReference * factor;
-  }, [targetInput, valueMode, condition, currentMetricReference]);
+    if (mode === 'absolute') return num;
+    if (refValue === null || refValue <= 0) return null;
+    const factor = cond === 'above' ? 1 + num / 100 : 1 - num / 100;
+    return refValue * factor;
+  };
+
+  const currentMetricReference = useMemo(
+    () => getMetricReference(selectedQuote, metric),
+    [selectedQuote, metric]
+  );
+
+  const previewEffectiveTarget = useMemo(
+    () => computeEffectiveTargetPreview(targetInput, valueMode, condition, currentMetricReference),
+    [targetInput, valueMode, condition, currentMetricReference]
+  );
+
+  const editCurrentMetricReference = useMemo(() => {
+    const liveRef = getMetricReference(editQuote, editMetric);
+    if (liveRef !== null) return liveRef;
+    if (
+      editingRule &&
+      editingRule.metric === editMetric &&
+      typeof editingRule.referenceValue === 'number' &&
+      editingRule.referenceValue > 0
+    ) {
+      return editingRule.referenceValue;
+    }
+    return null;
+  }, [editQuote, editMetric, editingRule]);
+
+  const editPreviewEffectiveTarget = useMemo(
+    () =>
+      computeEffectiveTargetPreview(
+        editTargetInput,
+        editValueMode,
+        editCondition,
+        editCurrentMetricReference
+      ),
+    [editTargetInput, editValueMode, editCondition, editCurrentMetricReference]
+  );
 
   const handleCreateTrigger = async () => {
     if (!selectedSymbol) {
@@ -283,6 +338,77 @@ export default function TriggersScreen({
       setTriggers((prev) => prev.filter((t) => t.id !== id));
     } catch (err: any) {
       setStatusMessage({ type: 'err', text: err?.message || 'Eroare la ștergere.' });
+    }
+  };
+
+  const handleStartEdit = useCallback(async (rule: TriggerRule) => {
+    setEditingRule(rule);
+    setEditMetric(rule.metric);
+    setEditValueMode(rule.valueMode);
+    setEditCondition(rule.condition);
+    setEditTargetInput(String(rule.targetValue));
+    setEditNoteInput(rule.note || '');
+    setEditSendToDiscord(Boolean(rule.sendToDiscord));
+    setEditResetTriggered(Boolean(rule.triggeredAt) && !rule.enabled);
+    setEditQuote(null);
+    setEditError(null);
+    setIsLoadingEditQuote(true);
+    try {
+      const res = await fetchWatchlistQuotes([rule.symbol], false);
+      setEditQuote(res.quotes?.[rule.symbol] || null);
+    } catch {
+      setEditQuote(null);
+    } finally {
+      setIsLoadingEditQuote(false);
+    }
+  }, []);
+
+  const handleCloseEdit = () => {
+    if (isUpdating) return;
+    setEditingRule(null);
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingRule) return;
+    const numericTarget = Number(editTargetInput.replace(',', '.'));
+    if (!Number.isFinite(numericTarget) || numericTarget <= 0) {
+      setEditError('Introdu o valoare țintă validă (> 0).');
+      return;
+    }
+    if (
+      editValueMode === 'percentage' &&
+      (editCurrentMetricReference === null || editCurrentMetricReference <= 0)
+    ) {
+      setEditError(
+        `Nu există o valoare curentă ${editMetric === 'rsi' ? 'RSI' : 'de preț'} pentru calculul procentual.`
+      );
+      return;
+    }
+
+    setIsUpdating(true);
+    setEditError(null);
+    try {
+      const updated = await updateTriggerRule(editingRule.id, {
+        metric: editMetric,
+        valueMode: editValueMode,
+        condition: editCondition,
+        targetValue: numericTarget,
+        referenceValue: editValueMode === 'percentage' ? editCurrentMetricReference : null,
+        sendToDiscord: editSendToDiscord,
+        note: editNoteInput.trim(),
+        ...(editResetTriggered ? { enabled: true, resetTriggered: true } : {}),
+      });
+      setTriggers((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setEditingRule(null);
+      setStatusMessage({
+        type: 'ok',
+        text: `Trigger actualizat pentru ${updated.symbol}.`,
+      });
+    } catch (err: any) {
+      setEditError(err?.message || 'Eroare la actualizarea triggerului.');
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -841,6 +967,22 @@ export default function TriggersScreen({
 
                   <View style={styles.triggerActionsRow}>
                     <TouchableOpacity
+                      testID={`trigger-edit-btn-${rule.symbol}`}
+                      style={[
+                        styles.actionChip,
+                        {
+                          borderColor: '#3B82F6',
+                          backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                        },
+                      ]}
+                      onPress={() => handleStartEdit(rule)}
+                    >
+                      <Text style={{ color: '#3B82F6', fontSize: 11, fontWeight: '700' }}>
+                        ✏️ Editează
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
                       style={[
                         styles.actionChip,
                         {
@@ -893,6 +1035,296 @@ export default function TriggersScreen({
           </View>
         )}
       </View>
+
+      {/* Edit Trigger Modal */}
+      <Modal
+        visible={Boolean(editingRule)}
+        transparent
+        animationType="fade"
+        onRequestClose={handleCloseEdit}
+      >
+        <View style={styles.modalOverlay}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: isBlack ? '#0F172A' : '#FFFFFF',
+                borderColor: colors.cardBorder,
+              },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  ✏️ Editează Trigger • {editingRule?.symbol}
+                </Text>
+                {isLoadingEditQuote ? (
+                  <Text style={{ color: colors.textMuted, fontSize: 11 }}>
+                    Se încarcă cotația curentă...
+                  </Text>
+                ) : editQuote && editQuote.price > 0 ? (
+                  <Text style={{ color: '#3B82F6', fontSize: 11, fontWeight: '700' }}>
+                    Preț: {editQuote.price.toFixed(2)} {editQuote.currency} • RSI 14:{' '}
+                    {typeof editQuote.rsi14 === 'number' ? editQuote.rsi14.toFixed(1) : 'N/A'}
+                  </Text>
+                ) : null}
+              </View>
+              <TouchableOpacity
+                onPress={handleCloseEdit}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={{ color: colors.textMuted, fontWeight: '800', fontSize: 16 }}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {editError && (
+              <View
+                style={[
+                  styles.statusBanner,
+                  {
+                    backgroundColor: isBlack ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2',
+                    borderColor: '#EF4444',
+                  },
+                ]}
+              >
+                <Text style={{ color: '#EF4444', fontSize: 12, fontWeight: '600' }}>
+                  {editError}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.segmentsGrid}>
+              <View style={styles.segmentCol}>
+                <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Tip metrică</Text>
+                <View style={[styles.pillGroup, { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9' }]}>
+                  {(['price', 'rsi'] as TriggerMetric[]).map((m) => (
+                    <TouchableOpacity
+                      key={m}
+                      style={[styles.pillBtn, editMetric === m && { backgroundColor: '#3B82F6' }]}
+                      onPress={() => setEditMetric(m)}
+                    >
+                      <Text
+                        style={[
+                          styles.pillText,
+                          { color: editMetric === m ? '#FFFFFF' : colors.textMuted },
+                        ]}
+                      >
+                        {m === 'price' ? '💰 Preț' : '📉 RSI 14'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.segmentCol}>
+                <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Mod valoare</Text>
+                <View style={[styles.pillGroup, { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9' }]}>
+                  {(['absolute', 'percentage'] as TriggerValueMode[]).map((vm) => (
+                    <TouchableOpacity
+                      key={vm}
+                      style={[
+                        styles.pillBtn,
+                        editValueMode === vm && { backgroundColor: '#3B82F6' },
+                      ]}
+                      onPress={() => setEditValueMode(vm)}
+                    >
+                      <Text
+                        style={[
+                          styles.pillText,
+                          { color: editValueMode === vm ? '#FFFFFF' : colors.textMuted },
+                        ]}
+                      >
+                        {vm === 'absolute' ? 'Absolut' : 'Procent %'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.segmentCol}>
+                <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Condiție</Text>
+                <View style={[styles.pillGroup, { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9' }]}>
+                  {(['below', 'above'] as TriggerCondition[]).map((c) => (
+                    <TouchableOpacity
+                      key={c}
+                      style={[
+                        styles.pillBtn,
+                        editCondition === c && {
+                          backgroundColor: c === 'below' ? '#EF4444' : '#10B981',
+                        },
+                      ]}
+                      onPress={() => setEditCondition(c)}
+                    >
+                      <Text
+                        style={[
+                          styles.pillText,
+                          { color: editCondition === c ? '#FFFFFF' : colors.textMuted },
+                        ]}
+                      >
+                        {c === 'below'
+                          ? editValueMode === 'percentage'
+                            ? '↘ Scădere (-%)'
+                            : '≤ Sub'
+                          : editValueMode === 'percentage'
+                          ? '↗ Creștere (+%)'
+                          : '≥ Peste'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.formInputsRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+                  {editValueMode === 'percentage'
+                    ? 'Procent țintă (%)'
+                    : editMetric === 'rsi'
+                    ? 'Prag RSI (0 - 100)'
+                    : `Preț țintă${editQuote?.currency || editingRule?.currency ? ` (${editQuote?.currency || editingRule?.currency})` : ''}`}
+                </Text>
+                <TextInput
+                  testID="trigger-edit-target-input"
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.text,
+                      backgroundColor: isBlack ? '#1E293B' : '#F8FAFC',
+                      borderColor: colors.cardBorder,
+                    },
+                  ]}
+                  value={editTargetInput}
+                  onChangeText={setEditTargetInput}
+                  keyboardType="decimal-pad"
+                />
+              </View>
+
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Notă (opțional)</Text>
+                <TextInput
+                  testID="trigger-edit-note-input"
+                  style={[
+                    styles.input,
+                    {
+                      color: colors.text,
+                      backgroundColor: isBlack ? '#1E293B' : '#F8FAFC',
+                      borderColor: colors.cardBorder,
+                    },
+                  ]}
+                  placeholder="ex: Zona de suport"
+                  placeholderTextColor={colors.textMuted}
+                  value={editNoteInput}
+                  onChangeText={setEditNoteInput}
+                />
+              </View>
+            </View>
+
+            {editValueMode === 'percentage' && (
+              <Text style={[styles.previewText, { color: '#3B82F6' }]}>
+                {editCurrentMetricReference !== null
+                  ? `Referință: ${editCurrentMetricReference.toFixed(editMetric === 'rsi' ? 1 : 2)}${
+                      editPreviewEffectiveTarget !== null
+                        ? ` → Prag calculat: ${editCondition === 'above' ? '≥' : '≤'} ${editPreviewEffectiveTarget.toFixed(
+                            editMetric === 'rsi' ? 1 : 2
+                          )}`
+                        : ''
+                    }`
+                  : 'Nu există o valoare de referință pentru calculul procentual.'}
+              </Text>
+            )}
+
+            <View style={styles.editOptionsRow}>
+              <TouchableOpacity
+                style={[
+                  styles.discordToggleBtn,
+                  {
+                    backgroundColor: editSendToDiscord
+                      ? isBlack
+                        ? 'rgba(88, 101, 242, 0.22)'
+                        : '#EEF2FF'
+                      : isBlack
+                      ? '#1E293B'
+                      : '#F1F5F9',
+                    borderColor: editSendToDiscord ? '#5865F2' : colors.cardBorder,
+                  },
+                ]}
+                onPress={() => setEditSendToDiscord((prev) => !prev)}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={{
+                    color: editSendToDiscord ? '#5865F2' : colors.textMuted,
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {editSendToDiscord ? '☑ Discord ON' : '☐ Discord OFF'}
+                </Text>
+              </TouchableOpacity>
+
+              {Boolean(editingRule?.triggeredAt) && (
+                <TouchableOpacity
+                  style={[
+                    styles.discordToggleBtn,
+                    {
+                      backgroundColor: editResetTriggered
+                        ? isBlack
+                          ? 'rgba(16, 185, 129, 0.18)'
+                          : '#ECFDF5'
+                        : isBlack
+                        ? '#1E293B'
+                        : '#F1F5F9',
+                      borderColor: editResetTriggered ? '#10B981' : colors.cardBorder,
+                    },
+                  ]}
+                  onPress={() => setEditResetTriggered((prev) => !prev)}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={{
+                      color: editResetTriggered ? '#10B981' : colors.textMuted,
+                      fontSize: 12,
+                      fontWeight: '700',
+                    }}
+                  >
+                    {editResetTriggered ? '☑ Re-armează acum' : '☐ Păstrează declanșat'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={[
+                  styles.cancelEditBtn,
+                  { borderColor: colors.cardBorder },
+                ]}
+                onPress={handleCloseEdit}
+                disabled={isUpdating}
+              >
+                <Text style={{ color: colors.textMuted, fontSize: 13, fontWeight: '700' }}>
+                  Anulează
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                testID="trigger-edit-save-btn"
+                style={[styles.saveTriggerBtn, isUpdating && styles.btnDisabled]}
+                onPress={handleSaveEdit}
+                disabled={isUpdating}
+                activeOpacity={0.8}
+              >
+                {isUpdating ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.saveTriggerText}>💾 Salvează</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -1066,5 +1498,44 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 520,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 16,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  editOptionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 4,
+  },
+  cancelEditBtn: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
 });

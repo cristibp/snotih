@@ -10,6 +10,7 @@ import {
 import { TouchableOpacity, View } from '../compat/layout';
 import { POLLING_INTERVAL_OPTIONS } from '../hooks/useWatchlistPolling';
 import { useTheme } from '../theme/ThemeContext';
+import ClockBatteryBadges from './ClockBatteryBadges';
 
 interface PollingDropdownProps {
   style?: StyleProp<ViewStyle>;
@@ -18,6 +19,9 @@ interface PollingDropdownProps {
   isRefreshing: boolean;
   onSelectInterval: (seconds: number) => void;
   onManualRefresh: () => void;
+  showClock?: boolean;
+  showBattery?: boolean;
+  isKiosk?: boolean;
 }
 
 export default function PollingDropdown({
@@ -27,6 +31,9 @@ export default function PollingDropdown({
   isRefreshing,
   onSelectInterval,
   onManualRefresh,
+  showClock = false,
+  showBattery = false,
+  isKiosk = false,
 }: PollingDropdownProps) {
   const { colors, isBlack } = useTheme();
   const [modalVisible, setModalVisible] = useState<boolean>(false);
@@ -80,6 +87,15 @@ export default function PollingDropdown({
       >
         <Text style={styles.refreshIcon}>🔄</Text>
       </TouchableOpacity>
+
+      {(showClock || (showBattery && isKiosk)) && (
+        <ClockBatteryBadges
+          showClock={showClock}
+          showBattery={showBattery}
+          isKiosk={isKiosk}
+          compact
+        />
+      )}
 
       {/* Modal Dropdown Selection */}
       <Modal

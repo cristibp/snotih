@@ -40,6 +40,8 @@ import { useDevice } from '../context/DeviceContext';
 import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
 import CompositeScoreButton from './CompositeScoreButton';
 import ConfirmRemoveSymbolModal from './ConfirmRemoveSymbolModal';
+import ClockBatteryBadges from './ClockBatteryBadges';
+import FavoriteListPicker from './FavoriteListPicker';
 import CompositeScoreModal from './CompositeScoreModal';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
@@ -112,6 +114,15 @@ interface FavoritesBloombergGridProps {
   onRemoveSymbol?: (symbol: string) => Promise<void> | void;
   onOpenAddModal?: (initialQuery?: string) => void;
   allLists?: FavoriteList[];
+  activeListId?: string;
+  defaultListId?: string;
+  allPinnedCount?: number;
+  listsSaving?: boolean;
+  onSwitchList?: (listId: string) => void;
+  onCreateList?: (name: string, symbols?: string[], icon?: string, color?: string) => Promise<void>;
+  onDeleteList?: (listId: string) => Promise<void>;
+  onUpdateList?: (listId: string, patch: Partial<Pick<FavoriteList, 'name' | 'icon' | 'color'>>) => Promise<void>;
+  onSetDefaultList?: (listId: string) => Promise<void>;
   onSwitchListAndSelect?: (listId: string, symbol: string) => void;
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
@@ -171,6 +182,15 @@ export default function FavoritesBloombergGrid({
   onRemoveSymbol,
   onOpenAddModal,
   allLists,
+  activeListId,
+  defaultListId,
+  allPinnedCount = 0,
+  listsSaving = false,
+  onSwitchList,
+  onCreateList,
+  onDeleteList,
+  onUpdateList,
+  onSetDefaultList,
   onSwitchListAndSelect,
   isSidebarCollapsed = false,
   onToggleSidebar,
@@ -1126,6 +1146,12 @@ export default function FavoritesBloombergGrid({
                 </Text>
               </TouchableOpacity>
             )}
+
+            <ClockBatteryBadges
+              showClock={gridWidth >= 340}
+              showBattery={isKiosk && gridWidth >= 420}
+              isKiosk={isKiosk}
+            />
           </View>
           <Text style={[styles.headerSubtitle, { color: colors.textMuted }]}>
             {isKiosk
@@ -1134,8 +1160,24 @@ export default function FavoritesBloombergGrid({
           </Text>
         </View>
 
-        {/* Controls: Timeframes + Kiosk Toggle + Sidebar Toggle */}
+        {/* Controls: Watchlist Switcher + Timeframes + Kiosk Toggle + Sidebar Toggle */}
         <View style={styles.headerRightControls}>
+          {/* Watchlist Switcher in Grid Mode (when sidebar is collapsed/hidden or in Kiosk) */}
+          {allLists && onSwitchList && (isSidebarCollapsed || isKiosk) && (
+            <FavoriteListPicker
+              allLists={allLists}
+              activeListId={activeListId || listId || ''}
+              defaultListId={defaultListId || ''}
+              pinnedCount={allPinnedCount}
+              isSaving={listsSaving}
+              onSwitchList={onSwitchList}
+              onCreateList={onCreateList || (async () => {})}
+              onDeleteList={onDeleteList || (async () => {})}
+              onUpdateList={onUpdateList || (async () => {})}
+              onSetDefault={onSetDefaultList || (async () => {})}
+            />
+          )}
+
           {/* Timeframe Selector */}
           <View style={[styles.tfSelector, { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0' }]}>
             {TIMEFRAMES.map((tf) => {
@@ -1462,6 +1504,7 @@ const styles = StyleSheet.create({
   badgeTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   headerTitle: {
