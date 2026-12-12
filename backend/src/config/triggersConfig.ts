@@ -1,4 +1,5 @@
 const parsedIntervalMs = parseInt(process.env.TRIGGERS_CHECK_INTERVAL_MS || '', 10);
+const parsedDefaultRearmSeconds = parseInt(process.env.TRIGGERS_DEFAULT_REARM_SECONDS || '', 10);
 
 export const triggersConfig = {
   /** Interval for automatic Price & RSI trigger evaluation (default: 10 minutes). */
@@ -6,6 +7,15 @@ export const triggersConfig = {
     Number.isFinite(parsedIntervalMs) && parsedIntervalMs > 0
       ? parsedIntervalMs
       : 10 * 60 * 1000,
+
+  /** Default auto-rearm delay in seconds after a trigger fires (default: 300s = 5 minutes). */
+  defaultRearmIntervalSeconds:
+    Number.isFinite(parsedDefaultRearmSeconds) && parsedDefaultRearmSeconds > 0
+      ? parsedDefaultRearmSeconds
+      : 300,
+
+  /** Preset auto-rearm intervals in seconds shown in the UI (30s, 5m). */
+  rearmIntervalPresetsSeconds: [30, 300] as const,
 
   /** Dedicated Discord webhook URL for Price & RSI trigger alerts. */
   discordWebhookUrl:

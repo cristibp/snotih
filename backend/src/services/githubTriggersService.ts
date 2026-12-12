@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { Octokit } from '@octokit/rest';
+import { triggersConfig } from '../config/triggersConfig';
 import {
   TriggerCondition,
   TriggerMetric,
@@ -73,6 +74,23 @@ export function computeEffectiveTarget(
   return Number((referenceValue * factor).toFixed(4));
 }
 
+export function normalizeRearmIntervalSeconds(
+  value: unknown,
+  fallback: number = triggersConfig.defaultRearmIntervalSeconds
+): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return Math.round(value);
+  }
+  return fallback;
+}
+
+export function resolveDefaultRearmIntervalSeconds(fileData?: TriggersFile | null): number {
+  return normalizeRearmIntervalSeconds(
+    fileData?.defaultRearmIntervalSeconds,
+    triggersConfig.defaultRearmIntervalSeconds
+  );
+}
+
 function generateTriggerId(symbol: string): string {
   const clean = symbol.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20);
   return `trg-${clean || 'sym'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -81,6 +99,7 @@ function generateTriggerId(symbol: string): string {
 function buildSeededDefaultTriggers(): TriggersFile {
   const now = new Date().toISOString();
   const rsiConfig = getRsiSymbolsConfig();
+  const defaultRearmSeconds = triggersConfig.defaultRearmIntervalSeconds;
   const triggers: TriggerRule[] = rsiConfig.symbols.map((sym, idx) => ({
     id: `trg-seed-rsi-${sym.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${idx}`,
     symbol: sym.toUpperCase(),
@@ -92,6 +111,9 @@ function buildSeededDefaultTriggers(): TriggersFile {
     effectiveTarget: 40,
     sendToDiscord: true,
     enabled: true,
+    autoRearm: false,
+    rearmIntervalSeconds: defaultRearmSeconds,
+    rearmAt: null,
     note: 'RSI <= 40 (implicit)',
     createdAt: now,
     updatedAt: now,
@@ -103,6 +125,7 @@ function buildSeededDefaultTriggers(): TriggersFile {
 
   return {
     version: 1,
+    defaultRearmIntervalSeconds: defaultRearmSeconds,
     triggers,
   };
 }
@@ -242,6 +265,38 @@ export async function getAllTriggers(forceRefresh = false): Promise<TriggerRule[
   return data.triggers;
 }
 
+export async function getTriggersConfigInfo(forceRefresh = false): Promise<{
+  defaultRearmIntervalSeconds: number;
+  rearmIntervalPresetsSeconds: readonly number[];
+}> {
+  const { data } = await readTriggersFile(forceRefresh);
+  return {
+    defaultRearmIntervalSeconds: resolveDefaultRearmIntervalSeconds(data),
+    rearmIntervalPresetsSeconds: triggersConfig.rearmIntervalPresetsSeconds,
+  };
+}
+
+export async function updateTriggersDefaultRearmInterval(defaultRearmIntervalSeconds: number): Promise<{
+  defaultRearmIntervalSeconds: number;
+  rearmIntervalPresetsSeconds: readonly number[];
+}> {
+  const { data, sha } = await readTriggersFile(true);
+  const normalized = normalizeRearmIntervalSeconds(
+    defaultRearmIntervalSeconds,
+    triggersConfig.defaultRearmIntervalSeconds
+  );
+  const updatedFile: TriggersFile = {
+    ...data,
+    version: data.version || 1,
+    defaultRearmIntervalSeconds: normalized,
+  };
+  await writeTriggersFile(updatedFile, sha, `Update default rearm interval to ${normalized}s`);
+  return {
+    defaultRearmIntervalSeconds: normalized,
+    rearmIntervalPresetsSeconds: triggersConfig.rearmIntervalPresetsSeconds,
+  };
+}
+
 export interface CreateTriggerInput {
   symbol: string;
   name?: string;
@@ -253,6 +308,8 @@ export interface CreateTriggerInput {
   referenceValue?: number | null;
   sendToDiscord?: boolean;
   enabled?: boolean;
+  autoRearm?: boolean;
+  rearmIntervalSeconds?: number;
   note?: string;
 }
 
@@ -266,6 +323,7 @@ export async function createTrigger(input: CreateTriggerInput): Promise<TriggerR
     input.targetValue,
     input.referenceValue
   );
+  const defaultRearmSeconds = resolveDefaultRearmIntervalSeconds(data);
 
   const newTrigger: TriggerRule = {
     id: generateTriggerId(symbol),
@@ -280,6 +338,9 @@ export async function createTrigger(input: CreateTriggerInput): Promise<TriggerR
     effectiveTarget,
     sendToDiscord: input.sendToDiscord !== undefined ? Boolean(input.sendToDiscord) : true,
     enabled: input.enabled !== undefined ? Boolean(input.enabled) : true,
+    autoRearm: Boolean(input.autoRearm),
+    rearmIntervalSeconds: normalizeRearmIntervalSeconds(input.rearmIntervalSeconds, defaultRearmSeconds),
+    rearmAt: null,
     note: input.note?.trim() || undefined,
     createdAt: now,
     updatedAt: now,
@@ -302,6 +363,8 @@ export interface UpdateTriggerInput {
   referenceValue?: number | null;
   sendToDiscord?: boolean;
   enabled?: boolean;
+  autoRearm?: boolean;
+  rearmIntervalSeconds?: number;
   note?: string;
   resetTriggered?: boolean;
 }
@@ -314,6 +377,7 @@ export async function updateTrigger(id: string, patch: UpdateTriggerInput): Prom
   }
 
   const existing = data.triggers[idx];
+  const defaultRearmSeconds = resolveDefaultRearmIntervalSeconds(data);
   const metric = patch.metric ?? existing.metric;
   const valueMode = patch.valueMode ?? existing.valueMode;
   const condition = patch.condition ?? existing.condition;
@@ -322,6 +386,29 @@ export async function updateTrigger(id: string, patch: UpdateTriggerInput): Prom
     valueMode === 'percentage'
       ? (patch.referenceValue !== undefined ? patch.referenceValue : existing.referenceValue)
       : null;
+
+  const nextEnabled = patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled;
+  const nextAutoRearm =
+    patch.autoRearm !== undefined ? Boolean(patch.autoRearm) : Boolean(existing.autoRearm);
+  const nextRearmIntervalSeconds =
+    patch.rearmIntervalSeconds !== undefined
+      ? normalizeRearmIntervalSeconds(patch.rearmIntervalSeconds, defaultRearmSeconds)
+      : normalizeRearmIntervalSeconds(existing.rearmIntervalSeconds, defaultRearmSeconds);
+  const nextTriggeredAt = patch.resetTriggered ? null : existing.triggeredAt;
+
+  let nextRearmAt: string | null = existing.rearmAt ?? null;
+  if (patch.resetTriggered || nextEnabled || !nextAutoRearm || !nextTriggeredAt) {
+    nextRearmAt = null;
+  } else if (
+    patch.autoRearm !== undefined ||
+    patch.rearmIntervalSeconds !== undefined ||
+    !existing.rearmAt
+  ) {
+    const triggeredMs = Date.parse(nextTriggeredAt);
+    nextRearmAt = Number.isFinite(triggeredMs)
+      ? new Date(triggeredMs + nextRearmIntervalSeconds * 1000).toISOString()
+      : null;
+  }
 
   const updated: TriggerRule = {
     ...existing,
@@ -332,9 +419,12 @@ export async function updateTrigger(id: string, patch: UpdateTriggerInput): Prom
     referenceValue,
     effectiveTarget: computeEffectiveTarget(valueMode, condition, targetValue, referenceValue),
     sendToDiscord: patch.sendToDiscord !== undefined ? Boolean(patch.sendToDiscord) : existing.sendToDiscord,
-    enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : existing.enabled,
+    enabled: nextEnabled,
+    autoRearm: nextAutoRearm,
+    rearmIntervalSeconds: nextRearmIntervalSeconds,
+    rearmAt: nextRearmAt,
     note: patch.note !== undefined ? patch.note.trim() || undefined : existing.note,
-    triggeredAt: patch.resetTriggered ? null : existing.triggeredAt,
+    triggeredAt: nextTriggeredAt,
     lastTriggeredValue: patch.resetTriggered ? null : existing.lastTriggeredValue,
     updatedAt: new Date().toISOString(),
   };
@@ -362,6 +452,7 @@ export async function saveAllTriggers(
   const { data, sha } = await readTriggersFile(false);
   const updatedFile: TriggersFile = {
     version: data.version || 1,
+    defaultRearmIntervalSeconds: resolveDefaultRearmIntervalSeconds(data),
     triggers,
   };
   await writeTriggersFile(updatedFile, sha, commitMessage);

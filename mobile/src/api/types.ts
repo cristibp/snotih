@@ -511,6 +511,9 @@ export interface TriggerRule {
   effectiveTarget?: number | null;
   sendToDiscord: boolean;
   enabled: boolean;
+  autoRearm?: boolean;
+  rearmIntervalSeconds?: number;
+  rearmAt?: string | null;
   note?: string;
   createdAt: string;
   updatedAt: string;
@@ -518,6 +521,11 @@ export interface TriggerRule {
   lastValue?: number | null;
   triggeredAt?: string | null;
   lastTriggeredValue?: number | null;
+}
+
+export interface TriggersConfigInfo {
+  defaultRearmIntervalSeconds: number;
+  rearmIntervalPresetsSeconds: number[];
 }
 
 export interface TriggerNotification {
@@ -534,6 +542,9 @@ export interface TriggerNotification {
   actualValue: number;
   sendToDiscord: boolean;
   discordNotified: boolean;
+  autoRearm?: boolean;
+  rearmIntervalSeconds?: number;
+  rearmAt?: string | null;
   message: string;
   triggeredAt: string;
 }
@@ -542,6 +553,7 @@ export interface TriggerCheckSummary {
   timestamp: string;
   totalChecked: number;
   totalTriggered: number;
+  rearmedCount?: number;
   discordNotifiedCount: number;
   notifications: TriggerNotification[];
   triggers: TriggerRule[];

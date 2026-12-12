@@ -63,6 +63,8 @@ import {
 } from './services/githubFavoritesService';
 import {
   getAllTriggers,
+  getTriggersConfigInfo,
+  updateTriggersDefaultRearmInterval,
   createTrigger,
   updateTrigger,
   deleteTrigger,
@@ -70,6 +72,7 @@ import {
 import {
   checkAllTriggers,
   getRecentTriggerNotifications,
+  scheduleNextAutoRearm,
   startTriggersScheduler,
 } from './services/triggerCheckService';
 import { authRouter, requireAuth } from './routes/authRoutes';
@@ -1551,12 +1554,38 @@ app.put('/api/favorites/default', async (req, res) => {
 app.get('/api/triggers', async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === 'true' || req.query.force === 'true';
-    const triggers = await getAllTriggers(forceRefresh);
-    return res.json({ triggers, total: triggers.length });
+    const [triggers, config] = await Promise.all([
+      getAllTriggers(forceRefresh),
+      getTriggersConfigInfo(false),
+    ]);
+    return res.json({ triggers, total: triggers.length, config });
   } catch (err: any) {
     console.error('Eroare la GET /api/triggers:', err);
     return res.status(500).json({
       error: 'Eroare la preluarea triggerelor.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * PUT /api/triggers/config
+ * Updates the GitHub-persisted default auto-rearm interval (in seconds).
+ */
+app.put('/api/triggers/config', async (req, res) => {
+  try {
+    const rawSeconds = Number(req.body?.defaultRearmIntervalSeconds);
+    if (!Number.isFinite(rawSeconds) || rawSeconds <= 0) {
+      return res.status(400).json({
+        error: 'Campul "defaultRearmIntervalSeconds" trebuie sa fie un numar pozitiv.',
+      });
+    }
+    const config = await updateTriggersDefaultRearmInterval(rawSeconds);
+    return res.json({ config });
+  } catch (err: any) {
+    console.error('Eroare la PUT /api/triggers/config:', err);
+    return res.status(500).json({
+      error: 'Eroare la actualizarea configuratiei triggerelor.',
       message: err?.message || String(err),
     });
   }
@@ -1579,6 +1608,8 @@ app.post('/api/triggers', async (req, res) => {
       referenceValue,
       sendToDiscord,
       enabled,
+      autoRearm,
+      rearmIntervalSeconds,
       note,
     } = req.body ?? {};
 
@@ -1639,6 +1670,11 @@ app.post('/api/triggers', async (req, res) => {
       referenceValue: resolvedRef,
       sendToDiscord: sendToDiscord !== undefined ? Boolean(sendToDiscord) : true,
       enabled: enabled !== undefined ? Boolean(enabled) : true,
+      autoRearm: autoRearm !== undefined ? Boolean(autoRearm) : false,
+      rearmIntervalSeconds:
+        rearmIntervalSeconds !== undefined && Number.isFinite(Number(rearmIntervalSeconds))
+          ? Number(rearmIntervalSeconds)
+          : undefined,
       note: typeof note === 'string' ? note : undefined,
     });
 
@@ -1667,9 +1703,15 @@ app.put('/api/triggers/:id', async (req, res) => {
       referenceValue: body.referenceValue,
       sendToDiscord: body.sendToDiscord,
       enabled: body.enabled,
+      autoRearm: body.autoRearm,
+      rearmIntervalSeconds:
+        body.rearmIntervalSeconds !== undefined && Number.isFinite(Number(body.rearmIntervalSeconds))
+          ? Number(body.rearmIntervalSeconds)
+          : undefined,
       note: body.note,
       resetTriggered: Boolean(body.resetTriggered),
     });
+    await scheduleNextAutoRearm();
     return res.json(updated);
   } catch (err: any) {
     if (err.message?.includes('not found')) {

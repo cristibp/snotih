@@ -12,11 +12,12 @@ import {
   checkTriggersNow,
   createTriggerRule,
   deleteTriggerRule,
-  fetchTriggers,
+  fetchTriggersWithConfig,
   fetchWatchlistQuotes,
   searchWatchlistSymbols,
   updateTriggerRule,
 } from '../api/client';
+import { formatRearmIntervalLabel } from '../components/TriggerNotificationPopup';
 import {
   MarketQuote,
   TriggerCondition,
@@ -72,6 +73,10 @@ export default function TriggersScreen({
   const [condition, setCondition] = useState<TriggerCondition>('below');
   const [targetInput, setTargetInput] = useState<string>('');
   const [sendToDiscord, setSendToDiscord] = useState<boolean>(true); // enabled by default
+  const [autoRearm, setAutoRearm] = useState<boolean>(false);
+  const [defaultRearmSeconds, setDefaultRearmSeconds] = useState<number>(300);
+  const [rearmPresetsSeconds, setRearmPresetsSeconds] = useState<number[]>([30, 300]);
+  const [rearmIntervalSeconds, setRearmIntervalSeconds] = useState<number>(300);
   const [noteInput, setNoteInput] = useState<string>('');
 
   // Edit trigger modal state
@@ -82,6 +87,8 @@ export default function TriggersScreen({
   const [editTargetInput, setEditTargetInput] = useState<string>('');
   const [editNoteInput, setEditNoteInput] = useState<string>('');
   const [editSendToDiscord, setEditSendToDiscord] = useState<boolean>(true);
+  const [editAutoRearm, setEditAutoRearm] = useState<boolean>(false);
+  const [editRearmIntervalSeconds, setEditRearmIntervalSeconds] = useState<number>(300);
   const [editResetTriggered, setEditResetTriggered] = useState<boolean>(false);
   const [editQuote, setEditQuote] = useState<MarketQuote | null>(null);
   const [isLoadingEditQuote, setIsLoadingEditQuote] = useState<boolean>(false);
@@ -92,8 +99,23 @@ export default function TriggersScreen({
 
   const loadTriggers = useCallback(async (forceRefresh = false) => {
     try {
-      const list = await fetchTriggers(forceRefresh);
+      const { triggers: list, config } = await fetchTriggersWithConfig(forceRefresh);
       setTriggers(list);
+      if (config?.defaultRearmIntervalSeconds > 0) {
+        setDefaultRearmSeconds(config.defaultRearmIntervalSeconds);
+        setRearmIntervalSeconds((prev) =>
+          prev === 300 ? config.defaultRearmIntervalSeconds : prev
+        );
+      }
+      if (Array.isArray(config?.rearmIntervalPresetsSeconds) && config.rearmIntervalPresetsSeconds.length > 0) {
+        const merged = Array.from(
+          new Set([
+            ...config.rearmIntervalPresetsSeconds,
+            config.defaultRearmIntervalSeconds || 300,
+          ])
+        ).sort((a, b) => a - b);
+        setRearmPresetsSeconds(merged);
+      }
     } catch (err: any) {
       setStatusMessage({
         type: 'err',
@@ -264,6 +286,8 @@ export default function TriggersScreen({
         referenceValue: valueMode === 'percentage' ? currentMetricReference : null,
         sendToDiscord,
         enabled: true,
+        autoRearm,
+        rearmIntervalSeconds,
         note: noteInput.trim() || undefined,
       });
       setTriggers((prev) => [created, ...prev]);
@@ -332,6 +356,18 @@ export default function TriggersScreen({
     }
   };
 
+  const handleToggleAutoRearm = async (rule: TriggerRule) => {
+    try {
+      const updated = await updateTriggerRule(rule.id, {
+        autoRearm: !rule.autoRearm,
+        rearmIntervalSeconds: rule.rearmIntervalSeconds ?? defaultRearmSeconds,
+      });
+      setTriggers((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err: any) {
+      setStatusMessage({ type: 'err', text: err?.message || 'Eroare la actualizare auto-rearm.' });
+    }
+  };
+
   const handleDelete = async (id: string) => {
     try {
       await deleteTriggerRule(id);
@@ -349,6 +385,8 @@ export default function TriggersScreen({
     setEditTargetInput(String(rule.targetValue));
     setEditNoteInput(rule.note || '');
     setEditSendToDiscord(Boolean(rule.sendToDiscord));
+    setEditAutoRearm(Boolean(rule.autoRearm));
+    setEditRearmIntervalSeconds(rule.rearmIntervalSeconds ?? defaultRearmSeconds);
     setEditResetTriggered(Boolean(rule.triggeredAt) && !rule.enabled);
     setEditQuote(null);
     setEditError(null);
@@ -396,6 +434,8 @@ export default function TriggersScreen({
         targetValue: numericTarget,
         referenceValue: editValueMode === 'percentage' ? editCurrentMetricReference : null,
         sendToDiscord: editSendToDiscord,
+        autoRearm: editAutoRearm,
+        rearmIntervalSeconds: editRearmIntervalSeconds,
         note: editNoteInput.trim(),
         ...(editResetTriggered ? { enabled: true, resetTriggered: true } : {}),
       });
@@ -784,6 +824,77 @@ export default function TriggersScreen({
           </Text>
         )}
 
+        {/* Auto-rearm Option + Interval Selector */}
+        <View style={styles.rearmConfigRow}>
+          <TouchableOpacity
+            testID="trigger-auto-rearm-toggle"
+            style={[
+              styles.discordToggleBtn,
+              {
+                backgroundColor: autoRearm
+                  ? isBlack
+                    ? 'rgba(16, 185, 129, 0.2)'
+                    : '#ECFDF5'
+                  : isBlack
+                  ? '#0F172A'
+                  : '#F1F5F9',
+                borderColor: autoRearm ? '#10B981' : colors.cardBorder,
+              },
+            ]}
+            onPress={() => setAutoRearm((prev) => !prev)}
+            activeOpacity={0.8}
+          >
+            <Text
+              style={{
+                color: autoRearm ? '#10B981' : colors.textMuted,
+                fontSize: 12,
+                fontWeight: '700',
+              }}
+            >
+              {autoRearm ? '☑ Auto-rearm ON' : '☐ Auto-rearm OFF'}
+            </Text>
+          </TouchableOpacity>
+
+          {autoRearm && (
+            <View style={styles.rearmIntervalGroup}>
+              <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Interval:</Text>
+              {rearmPresetsSeconds.map((sec) => {
+                const active = rearmIntervalSeconds === sec;
+                return (
+                  <TouchableOpacity
+                    key={sec}
+                    testID={`trigger-rearm-interval-${sec}`}
+                    style={[
+                      styles.rearmPresetChip,
+                      {
+                        backgroundColor: active
+                          ? '#10B981'
+                          : isBlack
+                          ? '#0F172A'
+                          : '#F1F5F9',
+                        borderColor: active ? '#10B981' : colors.cardBorder,
+                      },
+                    ]}
+                    onPress={() => setRearmIntervalSeconds(sec)}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={{
+                        color: active ? '#FFFFFF' : colors.textMuted,
+                        fontSize: 11,
+                        fontWeight: '700',
+                      }}
+                    >
+                      {formatRearmIntervalLabel(sec)}
+                      {sec === defaultRearmSeconds ? ' (implicit)' : ''}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+        </View>
+
         {/* Discord Option (Enabled by default) + Save */}
         <View style={styles.formFooterRow}>
           <TouchableOpacity
@@ -931,6 +1042,18 @@ export default function TriggersScreen({
                           {statusLabel}
                         </Text>
                       </View>
+                      {rule.autoRearm && (
+                        <View
+                          style={[
+                            styles.statusPill,
+                            { borderColor: '#3B82F6', backgroundColor: 'rgba(59, 130, 246, 0.1)' },
+                          ]}
+                        >
+                          <Text style={[styles.statusPillText, { color: '#3B82F6' }]}>
+                            🔄 {formatRearmIntervalLabel(rule.rearmIntervalSeconds ?? defaultRearmSeconds)}
+                          </Text>
+                        </View>
+                      )}
                     </View>
 
                     <TouchableOpacity
@@ -961,6 +1084,11 @@ export default function TriggersScreen({
                     {rule.triggeredAt && (
                       <Text style={[styles.triggerMetaText, { color: '#F59E0B' }]}>
                         Declanșat: {new Date(rule.triggeredAt).toLocaleString('ro-RO')}
+                      </Text>
+                    )}
+                    {!rule.enabled && rule.autoRearm && rule.rearmAt && (
+                      <Text style={[styles.triggerMetaText, { color: '#3B82F6' }]}>
+                        ⏳ Auto-rearm: {new Date(rule.rearmAt).toLocaleTimeString('ro-RO')}
                       </Text>
                     )}
                   </View>
@@ -1002,6 +1130,31 @@ export default function TriggersScreen({
                         }}
                       >
                         {rule.sendToDiscord ? '🔔 Discord ON' : '🔕 Discord OFF'}
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.actionChip,
+                        {
+                          borderColor: rule.autoRearm ? '#3B82F6' : colors.cardBorder,
+                          backgroundColor: rule.autoRearm
+                            ? 'rgba(59, 130, 246, 0.14)'
+                            : 'transparent',
+                        },
+                      ]}
+                      onPress={() => handleToggleAutoRearm(rule)}
+                    >
+                      <Text
+                        style={{
+                          color: rule.autoRearm ? '#3B82F6' : colors.textMuted,
+                          fontSize: 11,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {rule.autoRearm
+                          ? `🔄 Auto ${formatRearmIntervalLabel(rule.rearmIntervalSeconds ?? defaultRearmSeconds)}`
+                          : '🔄 Auto OFF'}
                       </Text>
                     </TouchableOpacity>
 
@@ -1294,6 +1447,73 @@ export default function TriggersScreen({
               )}
             </View>
 
+            <View style={styles.rearmConfigRow}>
+              <TouchableOpacity
+                style={[
+                  styles.discordToggleBtn,
+                  {
+                    backgroundColor: editAutoRearm
+                      ? isBlack
+                        ? 'rgba(16, 185, 129, 0.18)'
+                        : '#ECFDF5'
+                      : isBlack
+                      ? '#1E293B'
+                      : '#F1F5F9',
+                    borderColor: editAutoRearm ? '#10B981' : colors.cardBorder,
+                  },
+                ]}
+                onPress={() => setEditAutoRearm((prev) => !prev)}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={{
+                    color: editAutoRearm ? '#10B981' : colors.textMuted,
+                    fontSize: 12,
+                    fontWeight: '700',
+                  }}
+                >
+                  {editAutoRearm ? '☑ Auto-rearm ON' : '☐ Auto-rearm OFF'}
+                </Text>
+              </TouchableOpacity>
+
+              {editAutoRearm && (
+                <View style={styles.rearmIntervalGroup}>
+                  <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>Interval:</Text>
+                  {rearmPresetsSeconds.map((sec) => {
+                    const active = editRearmIntervalSeconds === sec;
+                    return (
+                      <TouchableOpacity
+                        key={sec}
+                        style={[
+                          styles.rearmPresetChip,
+                          {
+                            backgroundColor: active
+                              ? '#10B981'
+                              : isBlack
+                              ? '#1E293B'
+                              : '#F1F5F9',
+                            borderColor: active ? '#10B981' : colors.cardBorder,
+                          },
+                        ]}
+                        onPress={() => setEditRearmIntervalSeconds(sec)}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={{
+                            color: active ? '#FFFFFF' : colors.textMuted,
+                            fontSize: 11,
+                            fontWeight: '700',
+                          }}
+                        >
+                          {formatRearmIntervalLabel(sec)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+
             <View style={styles.modalFooter}>
               <TouchableOpacity
                 style={[
@@ -1524,6 +1744,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+  },
+  rearmConfigRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  rearmIntervalGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rearmPresetChip: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   modalFooter: {
     flexDirection: 'row',

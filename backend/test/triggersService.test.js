@@ -10,14 +10,18 @@ const {
   createTrigger,
   deleteTrigger,
   getAllTriggers,
+  getTriggersConfigInfo,
   setLocalTriggersFileForTests,
   updateTrigger,
+  updateTriggersDefaultRearmInterval,
 } = require('../dist/services/githubTriggersService');
 const {
   checkAllTriggers,
   clearTriggerNotificationsForTests,
   evaluateTriggerRule,
   getRecentTriggerNotifications,
+  processDueAutoRearms,
+  stopTriggersScheduler,
 } = require('../dist/services/triggerCheckService');
 
 function makeTempTriggersPath() {
@@ -140,4 +144,103 @@ test('CRUD and checkAllTriggers persist triggers, default sendToDiscord=true, an
   await deleteTrigger(created.id);
   const afterDelete = await getAllTriggers(true);
   assert.equal(afterDelete.some((t) => t.id === created.id), false);
+});
+
+test('auto-rearm defaults to 5 minutes (300s), supports 30s, and rearms due triggers automatically', async () => {
+  const tempFile = makeTempTriggersPath();
+  setLocalTriggersFileForTests(tempFile);
+  clearTriggerNotificationsForTests();
+
+  assert.equal(triggersConfig.defaultRearmIntervalSeconds, 300);
+  assert.deepEqual([...triggersConfig.rearmIntervalPresetsSeconds], [30, 300]);
+
+  const defaultAutoTrigger = await createTrigger({
+    symbol: 'MSFT',
+    metric: 'price',
+    valueMode: 'absolute',
+    condition: 'below',
+    targetValue: 400,
+    autoRearm: true,
+  });
+  assert.equal(defaultAutoTrigger.autoRearm, true);
+  assert.equal(defaultAutoTrigger.rearmIntervalSeconds, 300);
+  assert.equal(defaultAutoTrigger.rearmAt, null);
+
+  const fastAutoTrigger = await createTrigger({
+    symbol: 'NVDA',
+    metric: 'price',
+    valueMode: 'absolute',
+    condition: 'above',
+    targetValue: 100,
+    autoRearm: true,
+    rearmIntervalSeconds: 30,
+  });
+  assert.equal(fastAutoTrigger.autoRearm, true);
+  assert.equal(fastAutoTrigger.rearmIntervalSeconds, 30);
+
+  const manualTrigger = await createTrigger({
+    symbol: 'TSLA',
+    metric: 'price',
+    valueMode: 'absolute',
+    condition: 'below',
+    targetValue: 250,
+    autoRearm: false,
+  });
+  assert.equal(manualTrigger.autoRearm, false);
+
+  const t0 = Date.UTC(2026, 11, 12, 10, 0, 0);
+  const summary = await checkAllTriggers({
+    nowMs: t0,
+    quoteFetcher: async () => ({
+      MSFT: { symbol: 'MSFT', price: 390, currency: 'USD', change: -5, changePercent: -1, rsi14: 45 },
+      NVDA: { symbol: 'NVDA', price: 110, currency: 'USD', change: 5, changePercent: 4, rsi14: 60 },
+      TSLA: { symbol: 'TSLA', price: 240, currency: 'USD', change: -10, changePercent: -4, rsi14: 35 },
+    }),
+    discordSender: async () => ({ success: true }),
+  });
+
+  const msftNotif = summary.notifications.find((n) => n.triggerId === defaultAutoTrigger.id);
+  const nvdaNotif = summary.notifications.find((n) => n.triggerId === fastAutoTrigger.id);
+  const tslaNotif = summary.notifications.find((n) => n.triggerId === manualTrigger.id);
+
+  assert.equal(msftNotif.autoRearm, true);
+  assert.equal(msftNotif.rearmIntervalSeconds, 300);
+  assert.equal(msftNotif.rearmAt, new Date(t0 + 300_000).toISOString());
+
+  assert.equal(nvdaNotif.autoRearm, true);
+  assert.equal(nvdaNotif.rearmIntervalSeconds, 30);
+  assert.equal(nvdaNotif.rearmAt, new Date(t0 + 30_000).toISOString());
+
+  assert.equal(tslaNotif.autoRearm, false);
+  assert.equal(tslaNotif.rearmAt, null);
+
+  // At t0 + 29s: nothing rearms yet
+  const at29s = await processDueAutoRearms({ nowMs: t0 + 29_000 });
+  assert.equal(at29s.length, 0);
+
+  // At t0 + 30s: NVDA (30s) rearms, MSFT (300s) and TSLA (manual) stay disabled
+  const at30s = await processDueAutoRearms({ nowMs: t0 + 30_000 });
+  assert.equal(at30s.length, 1);
+  assert.equal(at30s[0].id, fastAutoTrigger.id);
+  assert.equal(at30s[0].enabled, true);
+  assert.equal(at30s[0].triggeredAt, null);
+  assert.equal(at30s[0].rearmAt, null);
+
+  // At t0 + 300s (5 min): MSFT rearms, TSLA stays disabled
+  const at300s = await processDueAutoRearms({ nowMs: t0 + 300_000 });
+  assert.equal(at300s.length, 1);
+  assert.equal(at300s[0].id, defaultAutoTrigger.id);
+  assert.equal(at300s[0].enabled, true);
+
+  const allAfter = await getAllTriggers(true);
+  const tslaAfter = allAfter.find((t) => t.id === manualTrigger.id);
+  assert.equal(tslaAfter.enabled, false);
+
+  // Persisting updated default rearm interval in triggers.json
+  const updatedCfg = await updateTriggersDefaultRearmInterval(120);
+  assert.equal(updatedCfg.defaultRearmIntervalSeconds, 120);
+  const readCfg = await getTriggersConfigInfo(true);
+  assert.equal(readCfg.defaultRearmIntervalSeconds, 120);
+
+  stopTriggersScheduler();
 });

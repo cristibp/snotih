@@ -53,6 +53,8 @@ export default function QuickPriceTriggerModal({
   const [condition, setCondition] = useState<TriggerCondition>('below');
   const [targetInput, setTargetInput] = useState<string>('');
   const [sendToDiscord, setSendToDiscord] = useState<boolean>(true);
+  const [autoRearm, setAutoRearm] = useState<boolean>(false);
+  const [rearmIntervalSeconds, setRearmIntervalSeconds] = useState<number>(300);
   const [noteInput, setNoteInput] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -63,6 +65,8 @@ export default function QuickPriceTriggerModal({
     setCondition('below');
     setTargetInput(refPrice !== null ? refPrice.toFixed(2) : '');
     setSendToDiscord(true);
+    setAutoRearm(false);
+    setRearmIntervalSeconds(300);
     setNoteInput('');
     setErrorText(null);
     setIsSaving(false);
@@ -125,6 +129,8 @@ export default function QuickPriceTriggerModal({
         referenceValue: valueMode === 'percentage' ? refPrice : null,
         sendToDiscord,
         enabled: true,
+        autoRearm,
+        rearmIntervalSeconds,
         note: noteInput.trim() || undefined,
       });
       onTriggerCreated?.(created);
@@ -412,6 +418,69 @@ export default function QuickPriceTriggerModal({
               {sendToDiscord ? '✅' : '⬜'} Trimite alertă și pe Discord
             </Text>
           </TouchableOpacity>
+
+          {/* Auto-rearm Toggle + Interval */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <TouchableOpacity
+              testID="quick-trigger-auto-rearm-toggle"
+              style={[
+                styles.discordRow,
+                {
+                  flex: 1,
+                  backgroundColor: autoRearm
+                    ? 'rgba(16, 185, 129, 0.12)'
+                    : isBlack
+                      ? '#1E293B'
+                      : '#F1F5F9',
+                  borderColor: autoRearm ? '#10B981' : colors.cardBorder,
+                },
+              ]}
+              onPress={() => setAutoRearm((prev) => !prev)}
+              disabled={isSaving}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.discordText, { color: colors.text }]}>
+                {autoRearm ? '✅' : '⬜'} Auto-rearm
+              </Text>
+            </TouchableOpacity>
+
+            {autoRearm && (
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {[30, 300].map((sec) => {
+                  const active = rearmIntervalSeconds === sec;
+                  return (
+                    <TouchableOpacity
+                      key={sec}
+                      style={[
+                        styles.discordRow,
+                        {
+                          backgroundColor: active
+                            ? '#10B981'
+                            : isBlack
+                              ? '#1E293B'
+                              : '#F1F5F9',
+                          borderColor: active ? '#10B981' : colors.cardBorder,
+                          paddingHorizontal: 10,
+                        },
+                      ]}
+                      onPress={() => setRearmIntervalSeconds(sec)}
+                      disabled={isSaving}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.discordText,
+                          { color: active ? '#FFFFFF' : colors.textMuted },
+                        ]}
+                      >
+                        {sec < 60 ? `${sec}s` : `${sec / 60}m`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
 
           {errorText ? <Text style={styles.errorText}>{errorText}</Text> : null}
 

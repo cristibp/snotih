@@ -538,6 +538,12 @@ export interface TriggerRule {
   sendToDiscord: boolean;
   /** Whether the trigger is currently active and evaluated every 10 minutes. */
   enabled: boolean;
+  /** Automatically re-arm this trigger after rearmIntervalSeconds from triggeredAt (default: false). */
+  autoRearm?: boolean;
+  /** Delay in seconds before auto-rearming after a trigger fires (default: 300s = 5 minutes). */
+  rearmIntervalSeconds?: number;
+  /** Scheduled ISO timestamp when this trigger will auto-rearm (set when fired with autoRearm=true). */
+  rearmAt?: string | null;
   /** Optional user note. */
   note?: string;
   createdAt: string;
@@ -550,6 +556,7 @@ export interface TriggerRule {
 
 export interface TriggersFile {
   version: number;
+  defaultRearmIntervalSeconds?: number;
   triggers: TriggerRule[];
 }
 
@@ -567,6 +574,9 @@ export interface TriggerNotification {
   actualValue: number;
   sendToDiscord: boolean;
   discordNotified: boolean;
+  autoRearm?: boolean;
+  rearmIntervalSeconds?: number;
+  rearmAt?: string | null;
   message: string;
   triggeredAt: string;
 }
@@ -575,6 +585,7 @@ export interface TriggerCheckSummary {
   timestamp: string;
   totalChecked: number;
   totalTriggered: number;
+  rearmedCount?: number;
   discordNotifiedCount: number;
   notifications: TriggerNotification[];
   triggers: TriggerRule[];

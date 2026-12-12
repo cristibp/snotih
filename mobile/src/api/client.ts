@@ -24,6 +24,7 @@ import {
   TriggerCondition,
   TriggerNotification,
   TriggerCheckSummary,
+  TriggersConfigInfo,
 } from './types';
 
 // Inlocuieste cu URL-ul real oferit de Render dupa deployment.
@@ -503,14 +504,48 @@ export async function fetchCompositeScore(
 
 // ─── Price & RSI Triggers (GitHub-backed) ───
 
-export async function fetchTriggers(forceRefresh: boolean = false): Promise<TriggerRule[]> {
+export async function fetchTriggersWithConfig(
+  forceRefresh: boolean = false
+): Promise<{ triggers: TriggerRule[]; config: TriggersConfigInfo }> {
   const query = forceRefresh ? '?refresh=true' : '';
   const response = await fetch(`${API_BASE_URL}/api/triggers${query}`);
   if (!response.ok) {
     throw new Error(`Nu s-au putut prelua triggerele (status ${response.status})`);
   }
-  const data = (await response.json()) as { triggers: TriggerRule[] };
-  return data.triggers || [];
+  const data = (await response.json()) as {
+    triggers?: TriggerRule[];
+    config?: TriggersConfigInfo;
+  };
+  return {
+    triggers: data.triggers || [],
+    config: data.config || {
+      defaultRearmIntervalSeconds: 300,
+      rearmIntervalPresetsSeconds: [30, 300],
+    },
+  };
+}
+
+export async function fetchTriggers(forceRefresh: boolean = false): Promise<TriggerRule[]> {
+  const { triggers } = await fetchTriggersWithConfig(forceRefresh);
+  return triggers;
+}
+
+export async function updateTriggersDefaultRearmConfig(
+  defaultRearmIntervalSeconds: number
+): Promise<TriggersConfigInfo> {
+  const response = await fetch(`${API_BASE_URL}/api/triggers/config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ defaultRearmIntervalSeconds }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(
+      (body as any)?.error || `Nu s-a putut actualiza intervalul implicit (status ${response.status})`
+    );
+  }
+  const data = (await response.json()) as { config: TriggersConfigInfo };
+  return data.config;
 }
 
 export interface CreateTriggerPayload {
@@ -524,6 +559,8 @@ export interface CreateTriggerPayload {
   referenceValue?: number | null;
   sendToDiscord?: boolean;
   enabled?: boolean;
+  autoRearm?: boolean;
+  rearmIntervalSeconds?: number;
   note?: string;
 }
 
@@ -550,6 +587,8 @@ export async function updateTriggerRule(
     referenceValue: number | null;
     sendToDiscord: boolean;
     enabled: boolean;
+    autoRearm: boolean;
+    rearmIntervalSeconds: number;
     note: string;
     resetTriggered: boolean;
   }>

@@ -9,6 +9,8 @@ import {
 import {
   computeEffectiveTarget,
   getAllTriggers,
+  getTriggersConfigInfo,
+  normalizeRearmIntervalSeconds,
   saveAllTriggers,
 } from './githubTriggersService';
 import { getQuotesForSymbols } from './marketQuoteService';
@@ -18,8 +20,117 @@ import { normalizeDiscordWebhookUrl, splitDiscordContent } from './webhookServic
 const MAX_NOTIFICATIONS = 100;
 
 let schedulerTimer: NodeJS.Timeout | null = null;
+let rearmTimer: NodeJS.Timeout | null = null;
 let isCheckRunning = false;
 const recentNotifications: TriggerNotification[] = [];
+
+function computeRearmAtIso(triggeredAtIso: string, intervalSeconds: number): string | null {
+  const ms = Date.parse(triggeredAtIso);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + intervalSeconds * 1000).toISOString();
+}
+
+function getDueRearmMs(rule: TriggerRule, defaultRearmSeconds: number): number | null {
+  if (rule.enabled || !rule.autoRearm || !rule.triggeredAt) {
+    return null;
+  }
+  if (rule.rearmAt) {
+    const parsed = Date.parse(rule.rearmAt);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  const triggeredMs = Date.parse(rule.triggeredAt);
+  if (!Number.isFinite(triggeredMs)) return null;
+  const intervalSec = normalizeRearmIntervalSeconds(rule.rearmIntervalSeconds, defaultRearmSeconds);
+  return triggeredMs + intervalSec * 1000;
+}
+
+export function applyDueAutoRearms(
+  triggers: TriggerRule[],
+  defaultRearmSeconds: number = triggersConfig.defaultRearmIntervalSeconds,
+  nowMs: number = Date.now()
+): { triggers: TriggerRule[]; rearmedTriggers: TriggerRule[] } {
+  const rearmedTriggers: TriggerRule[] = [];
+  const nowIso = new Date(nowMs).toISOString();
+
+  const nextTriggers = triggers.map((rule) => {
+    const dueMs = getDueRearmMs(rule, defaultRearmSeconds);
+    if (dueMs !== null && nowMs >= dueMs) {
+      const rearmed: TriggerRule = {
+        ...rule,
+        enabled: true,
+        triggeredAt: null,
+        lastTriggeredValue: null,
+        rearmAt: null,
+        updatedAt: nowIso,
+      };
+      rearmedTriggers.push(rearmed);
+      return rearmed;
+    }
+    return rule;
+  });
+
+  return { triggers: nextTriggers, rearmedTriggers };
+}
+
+export async function scheduleNextAutoRearm(triggersInput?: TriggerRule[]): Promise<void> {
+  if (rearmTimer) {
+    clearTimeout(rearmTimer);
+    rearmTimer = null;
+  }
+
+  try {
+    const triggers = triggersInput ?? (await getAllTriggers(false));
+    const configInfo = await getTriggersConfigInfo(false);
+    let earliestDueMs: number | null = null;
+
+    for (const rule of triggers) {
+      const dueMs = getDueRearmMs(rule, configInfo.defaultRearmIntervalSeconds);
+      if (dueMs !== null && (earliestDueMs === null || dueMs < earliestDueMs)) {
+        earliestDueMs = dueMs;
+      }
+    }
+
+    if (earliestDueMs === null) {
+      return;
+    }
+
+    const delayMs = Math.max(250, earliestDueMs - Date.now());
+    rearmTimer = setTimeout(async () => {
+      rearmTimer = null;
+      try {
+        await processDueAutoRearms();
+      } catch (err: any) {
+        console.error('[AutoRearm] Eroare la re-armarea automată:', err?.message || err);
+      }
+    }, delayMs);
+    rearmTimer.unref?.();
+  } catch (err: any) {
+    console.warn('[AutoRearm] Nu s-a putut programa următoarea re-armare:', err?.message || err);
+  }
+}
+
+export async function processDueAutoRearms(options?: { nowMs?: number }): Promise<TriggerRule[]> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const [triggers, configInfo] = await Promise.all([
+    getAllTriggers(false),
+    getTriggersConfigInfo(false),
+  ]);
+
+  const { triggers: nextTriggers, rearmedTriggers } = applyDueAutoRearms(
+    triggers,
+    configInfo.defaultRearmIntervalSeconds,
+    nowMs
+  );
+
+  if (rearmedTriggers.length > 0) {
+    const syms = rearmedTriggers.map((t) => t.symbol).join(', ');
+    await saveAllTriggers(nextTriggers, `Auto-rearm triggers: ${syms}`);
+    console.log(`[AutoRearm] Re-armate automat ${rearmedTriggers.length} triggere: ${syms}`);
+  }
+
+  await scheduleNextAutoRearm(nextTriggers);
+  return rearmedTriggers;
+}
 
 export function evaluateTriggerRule(
   rule: TriggerRule,
@@ -128,6 +239,7 @@ export function clearTriggerNotificationsForTests(): void {
 
 export interface CheckTriggersOptions {
   forceRefresh?: boolean;
+  nowMs?: number;
   webhookUrl?: string;
   quoteFetcher?: (symbols: string[], forceRefresh?: boolean) => Promise<Record<string, MarketQuote>>;
   discordSender?: (
@@ -145,6 +257,7 @@ export async function checkAllTriggers(
       timestamp: new Date().toISOString(),
       totalChecked: 0,
       totalTriggered: 0,
+      rearmedCount: 0,
       discordNotifiedCount: 0,
       notifications: [],
       triggers: existing,
@@ -153,15 +266,31 @@ export async function checkAllTriggers(
 
   isCheckRunning = true;
   try {
-    const triggers = await getAllTriggers(Boolean(options.forceRefresh));
+    const nowMs = options.nowMs ?? Date.now();
+    const now = new Date(nowMs).toISOString();
+    const [rawTriggers, configInfo] = await Promise.all([
+      getAllTriggers(Boolean(options.forceRefresh)),
+      getTriggersConfigInfo(false),
+    ]);
+
+    const { triggers, rearmedTriggers } = applyDueAutoRearms(
+      rawTriggers,
+      configInfo.defaultRearmIntervalSeconds,
+      nowMs
+    );
     const enabledTriggers = triggers.filter((t) => t.enabled);
-    const now = new Date().toISOString();
 
     if (enabledTriggers.length === 0) {
+      if (rearmedTriggers.length > 0) {
+        const syms = rearmedTriggers.map((t) => t.symbol).join(', ');
+        await saveAllTriggers(triggers, `Auto-rearm triggers: ${syms}`);
+      }
+      await scheduleNextAutoRearm(triggers);
       return {
         timestamp: now,
         totalChecked: 0,
         totalTriggered: 0,
+        rearmedCount: rearmedTriggers.length,
         discordNotifiedCount: 0,
         notifications: [],
         triggers,
@@ -202,9 +331,16 @@ export async function checkAllTriggers(
 
       if (triggered && typeof actualValue === 'number' && effectiveTarget !== null) {
         anyTriggered = true;
+        const intervalSec = normalizeRearmIntervalSeconds(
+          rule.rearmIntervalSeconds,
+          configInfo.defaultRearmIntervalSeconds
+        );
+        const rearmAt = rule.autoRearm ? computeRearmAtIso(now, intervalSec) : null;
         nextRule.triggeredAt = now;
         nextRule.lastTriggeredValue = actualValue;
         nextRule.enabled = false;
+        nextRule.rearmIntervalSeconds = intervalSec;
+        nextRule.rearmAt = rearmAt;
         nextRule.updatedAt = now;
 
         const notification: TriggerNotification = {
@@ -221,6 +357,9 @@ export async function checkAllTriggers(
           actualValue,
           sendToDiscord: rule.sendToDiscord,
           discordNotified: false,
+          autoRearm: Boolean(nextRule.autoRearm),
+          rearmIntervalSeconds: intervalSec,
+          rearmAt,
           message: buildTriggerMessage(nextRule, actualValue, effectiveTarget),
           triggeredAt: now,
         };
@@ -257,16 +396,23 @@ export async function checkAllTriggers(
       recentNotifications.length = MAX_NOTIFICATIONS;
     }
 
-    // Persist to GitHub only when at least one trigger fired (avoids noisy 10-min commits)
-    if (anyTriggered) {
+    // Persist to GitHub only when at least one trigger fired or auto-rearmed (avoids noisy 10-min commits)
+    if (anyTriggered || rearmedTriggers.length > 0) {
       const firedSymbols = newNotifications.map((n) => n.symbol).join(', ');
-      await saveAllTriggers(updatedTriggers, `Trigger fired: ${firedSymbols}`);
+      const rearmedSymbols = rearmedTriggers.map((t) => t.symbol).join(', ');
+      const commitParts: string[] = [];
+      if (firedSymbols) commitParts.push(`Trigger fired: ${firedSymbols}`);
+      if (rearmedSymbols) commitParts.push(`Auto-rearm: ${rearmedSymbols}`);
+      await saveAllTriggers(updatedTriggers, commitParts.join(' | '));
     }
+
+    await scheduleNextAutoRearm(updatedTriggers);
 
     return {
       timestamp: now,
       totalChecked: enabledTriggers.length,
       totalTriggered: newNotifications.length,
+      rearmedCount: rearmedTriggers.length,
       discordNotifiedCount,
       notifications: newNotifications,
       triggers: updatedTriggers,
@@ -300,11 +446,19 @@ export function startTriggersScheduler(): void {
       console.error('[TriggersScheduler] Eroare la verificarea periodică a triggerelor:', err?.message || err);
     }
   }, intervalMs);
+
+  processDueAutoRearms().catch((err: any) => {
+    console.warn('[AutoRearm] Eroare la verificarea inițială a re-armărilor:', err?.message || err);
+  });
 }
 
 export function stopTriggersScheduler(): void {
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = null;
+  }
+  if (rearmTimer) {
+    clearTimeout(rearmTimer);
+    rearmTimer = null;
   }
 }

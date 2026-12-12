@@ -25,8 +25,9 @@ import AppErrorBoundary from './src/components/AppErrorBoundary';
 import TriggerNotificationPopup, {
   ActivePopupNotification,
   POPUP_DURATION_MS,
+  PopupRearmAction,
 } from './src/components/TriggerNotificationPopup';
-import { fetchTriggerNotifications } from './src/api/client';
+import { fetchTriggerNotifications, updateTriggerRule } from './src/api/client';
 import { TriggerNotification } from './src/api/types';
 import {
   addFullscreenChangeListener,
@@ -173,6 +174,42 @@ function MainApp() {
   const dismissPopup = React.useCallback((id: string) => {
     setActivePopups((prev) => prev.filter((item) => item.notification.id !== id));
   }, []);
+
+  const handlePopupRearmTrigger = React.useCallback(
+    async (triggerId: string, action: PopupRearmAction) => {
+      if (action.mode === 'now') {
+        await updateTriggerRule(triggerId, {
+          enabled: true,
+          resetTriggered: true,
+        });
+      } else {
+        await updateTriggerRule(triggerId, {
+          autoRearm: true,
+          rearmIntervalSeconds: action.intervalSeconds,
+        });
+      }
+      const minExpire = Date.now() + 4_000;
+      setActivePopups((prev) =>
+        prev.map((item) =>
+          item.notification.triggerId === triggerId
+            ? {
+                ...item,
+                expiresAt: Math.max(item.expiresAt, minExpire),
+                notification:
+                  action.mode === 'auto'
+                    ? {
+                        ...item.notification,
+                        autoRearm: true,
+                        rearmIntervalSeconds: action.intervalSeconds,
+                      }
+                    : item.notification,
+              }
+            : item
+        )
+      );
+    },
+    []
+  );
 
   // Poll backend for newly fired trigger notifications while client is on the app
   useEffect(() => {
@@ -534,6 +571,7 @@ function MainApp() {
             items={activePopups}
             onDismiss={dismissPopup}
             onPressNotification={() => handleTabPress('triggers')}
+            onRearmTrigger={handlePopupRearmTrigger}
           />
 
           {/* ── FLOATING EXIT KIOSK BUTTON (Always visible in Kiosk Mode) ── */}
