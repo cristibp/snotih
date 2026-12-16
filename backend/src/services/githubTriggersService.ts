@@ -301,6 +301,7 @@ export interface CreateTriggerInput {
   symbol: string;
   name?: string;
   currency?: string;
+  exchange?: string;
   metric: TriggerMetric;
   valueMode: TriggerValueMode;
   condition: TriggerCondition;
@@ -330,6 +331,7 @@ export async function createTrigger(input: CreateTriggerInput): Promise<TriggerR
     symbol,
     name: input.name?.trim() || undefined,
     currency: input.currency?.trim() || undefined,
+    exchange: input.exchange?.trim() || undefined,
     metric: input.metric,
     valueMode: input.valueMode,
     condition: input.condition,
@@ -450,11 +452,16 @@ export async function saveAllTriggers(
   commitMessage = 'Update trigger check states'
 ): Promise<TriggerRule[]> {
   const { data, sha } = await readTriggersFile(false);
+  const sanitizedTriggers: TriggerRule[] = triggers.map((t) => {
+    if (!t.marketStatus) return t;
+    const { marketStatus: _omit, ...rest } = t;
+    return rest;
+  });
   const updatedFile: TriggersFile = {
     version: data.version || 1,
     defaultRearmIntervalSeconds: resolveDefaultRearmIntervalSeconds(data),
-    triggers,
+    triggers: sanitizedTriggers,
   };
   await writeTriggersFile(updatedFile, sha, commitMessage);
-  return triggers;
+  return sanitizedTriggers;
 }

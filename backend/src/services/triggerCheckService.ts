@@ -13,6 +13,7 @@ import {
   normalizeRearmIntervalSeconds,
   saveAllTriggers,
 } from './githubTriggersService';
+import { getExchangeScheduleStatus } from './exchangeScheduleService';
 import { getQuotesForSymbols } from './marketQuoteService';
 import { formatDiscordWebhookRequest } from './rsiService';
 import { normalizeDiscordWebhookUrl, splitDiscordContent } from './webhookService';
@@ -237,9 +238,29 @@ export function clearTriggerNotificationsForTests(): void {
   recentNotifications.length = 0;
 }
 
+export function enrichTriggerWithMarketStatus(
+  rule: TriggerRule,
+  nowMs: number = Date.now()
+): TriggerRule {
+  return {
+    ...rule,
+    marketStatus: getExchangeScheduleStatus(rule.symbol, nowMs, {
+      exchangeHint: rule.exchange,
+    }),
+  };
+}
+
+export function enrichTriggersWithMarketStatus(
+  triggers: TriggerRule[],
+  nowMs: number = Date.now()
+): TriggerRule[] {
+  return triggers.map((rule) => enrichTriggerWithMarketStatus(rule, nowMs));
+}
+
 export interface CheckTriggersOptions {
   forceRefresh?: boolean;
   nowMs?: number;
+  ignoreMarketHours?: boolean;
   webhookUrl?: string;
   quoteFetcher?: (symbols: string[], forceRefresh?: boolean) => Promise<Record<string, MarketQuote>>;
   discordSender?: (
@@ -257,10 +278,11 @@ export async function checkAllTriggers(
       timestamp: new Date().toISOString(),
       totalChecked: 0,
       totalTriggered: 0,
+      skippedClosedCount: 0,
       rearmedCount: 0,
       discordNotifiedCount: 0,
       notifications: [],
-      triggers: existing,
+      triggers: enrichTriggersWithMarketStatus(existing),
     };
   }
 
@@ -268,6 +290,7 @@ export async function checkAllTriggers(
   try {
     const nowMs = options.nowMs ?? Date.now();
     const now = new Date(nowMs).toISOString();
+    const ignoreMarketHours = Boolean(options.ignoreMarketHours);
     const [rawTriggers, configInfo] = await Promise.all([
       getAllTriggers(Boolean(options.forceRefresh)),
       getTriggersConfigInfo(false),
@@ -278,9 +301,25 @@ export async function checkAllTriggers(
       configInfo.defaultRearmIntervalSeconds,
       nowMs
     );
-    const enabledTriggers = triggers.filter((t) => t.enabled);
 
-    if (enabledTriggers.length === 0) {
+    const openTriggerIds = new Set<string>();
+    const preStatusById = new Map<string, ReturnType<typeof getExchangeScheduleStatus>>();
+    let skippedClosedCount = 0;
+
+    for (const t of triggers) {
+      const status = getExchangeScheduleStatus(t.symbol, nowMs, { exchangeHint: t.exchange });
+      preStatusById.set(t.id, status);
+      if (!t.enabled) continue;
+      if (ignoreMarketHours || status.isOpen) {
+        openTriggerIds.add(t.id);
+      } else {
+        skippedClosedCount += 1;
+      }
+    }
+
+    const availableTriggers = triggers.filter((t) => openTriggerIds.has(t.id));
+
+    if (availableTriggers.length === 0) {
       if (rearmedTriggers.length > 0) {
         const syms = rearmedTriggers.map((t) => t.symbol).join(', ');
         await saveAllTriggers(triggers, `Auto-rearm triggers: ${syms}`);
@@ -290,22 +329,25 @@ export async function checkAllTriggers(
         timestamp: now,
         totalChecked: 0,
         totalTriggered: 0,
+        skippedClosedCount,
         rearmedCount: rearmedTriggers.length,
         discordNotifiedCount: 0,
         notifications: [],
-        triggers,
+        triggers: enrichTriggersWithMarketStatus(triggers, nowMs),
       };
     }
 
-    const uniqueSymbols = Array.from(new Set(enabledTriggers.map((t) => t.symbol.toUpperCase())));
+    const uniqueSymbols = Array.from(new Set(availableTriggers.map((t) => t.symbol.toUpperCase())));
     const fetchQuotes = options.quoteFetcher || getQuotesForSymbols;
     const quotes = await fetchQuotes(uniqueSymbols, true);
 
     const newNotifications: TriggerNotification[] = [];
+    const liveStatusById = new Map<string, ReturnType<typeof getExchangeScheduleStatus>>();
+    let evaluatedCount = 0;
     let anyTriggered = false;
 
     const updatedTriggers: TriggerRule[] = triggers.map((rule) => {
-      if (!rule.enabled) {
+      if (!rule.enabled || !openTriggerIds.has(rule.id)) {
         return rule;
       }
 
@@ -317,6 +359,24 @@ export async function checkAllTriggers(
         };
       }
 
+      const liveStatus = getExchangeScheduleStatus(rule.symbol, nowMs, {
+        exchangeHint: rule.exchange || quote.exchange,
+        timezoneHint: quote.exchangeTimezoneName,
+        regularMarketPeriod: quote.regularMarketPeriod,
+      });
+      liveStatusById.set(rule.id, liveStatus);
+
+      if (!ignoreMarketHours && !liveStatus.isOpen) {
+        skippedClosedCount += 1;
+        return {
+          ...rule,
+          name: rule.name || quote.name,
+          currency: rule.currency || quote.currency,
+          exchange: rule.exchange || quote.exchange,
+        };
+      }
+
+      evaluatedCount += 1;
       const actualValue = rule.metric === 'rsi' ? quote.rsi14 : quote.price;
       const { triggered, effectiveTarget } = evaluateTriggerRule(rule, actualValue);
 
@@ -324,6 +384,7 @@ export async function checkAllTriggers(
         ...rule,
         name: rule.name || quote.name,
         currency: rule.currency || quote.currency,
+        exchange: rule.exchange || quote.exchange,
         effectiveTarget,
         lastCheckedAt: now,
         lastValue: typeof actualValue === 'number' ? actualValue : rule.lastValue ?? null,
@@ -408,14 +469,23 @@ export async function checkAllTriggers(
 
     await scheduleNextAutoRearm(updatedTriggers);
 
+    const enrichedTriggers = updatedTriggers.map((rule) => ({
+      ...rule,
+      marketStatus:
+        liveStatusById.get(rule.id) ||
+        preStatusById.get(rule.id) ||
+        getExchangeScheduleStatus(rule.symbol, nowMs, { exchangeHint: rule.exchange }),
+    }));
+
     return {
       timestamp: now,
-      totalChecked: enabledTriggers.length,
+      totalChecked: evaluatedCount,
       totalTriggered: newNotifications.length,
+      skippedClosedCount,
       rearmedCount: rearmedTriggers.length,
       discordNotifiedCount,
       notifications: newNotifications,
-      triggers: updatedTriggers,
+      triggers: enrichedTriggers,
     };
   } finally {
     isCheckRunning = false;
@@ -437,9 +507,10 @@ export function startTriggersScheduler(): void {
   schedulerTimer = setInterval(async () => {
     try {
       const summary = await checkAllTriggers({ forceRefresh: false });
-      if (summary.totalChecked > 0) {
+      const skipped = summary.skippedClosedCount ?? 0;
+      if (summary.totalChecked > 0 || skipped > 0) {
         console.log(
-          `[TriggersScheduler] Verificate ${summary.totalChecked} triggere, declanșate: ${summary.totalTriggered}, Discord: ${summary.discordNotifiedCount}.`
+          `[TriggersScheduler] Verificate ${summary.totalChecked} triggere active (sărite piață închisă: ${skipped}), declanșate: ${summary.totalTriggered}, Discord: ${summary.discordNotifiedCount}.`
         );
       }
     } catch (err: any) {

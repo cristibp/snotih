@@ -71,6 +71,8 @@ import {
 } from './services/githubTriggersService';
 import {
   checkAllTriggers,
+  enrichTriggerWithMarketStatus,
+  enrichTriggersWithMarketStatus,
   getRecentTriggerNotifications,
   scheduleNextAutoRearm,
   startTriggersScheduler,
@@ -1558,7 +1560,11 @@ app.get('/api/triggers', async (req, res) => {
       getAllTriggers(forceRefresh),
       getTriggersConfigInfo(false),
     ]);
-    return res.json({ triggers, total: triggers.length, config });
+    return res.json({
+      triggers: enrichTriggersWithMarketStatus(triggers),
+      total: triggers.length,
+      config,
+    });
   } catch (err: any) {
     console.error('Eroare la GET /api/triggers:', err);
     return res.status(500).json({
@@ -1601,6 +1607,7 @@ app.post('/api/triggers', async (req, res) => {
       symbol,
       name,
       currency,
+      exchange,
       metric,
       valueMode,
       condition,
@@ -1633,17 +1640,24 @@ app.post('/api/triggers', async (req, res) => {
     const cleanSymbol = symbol.trim().toUpperCase();
     let resolvedName = typeof name === 'string' ? name.trim() : undefined;
     let resolvedCurrency = typeof currency === 'string' ? currency.trim() : undefined;
+    let resolvedExchange = typeof exchange === 'string' ? exchange.trim() : undefined;
     let resolvedRef: number | null =
       typeof referenceValue === 'number' && Number.isFinite(referenceValue) ? referenceValue : null;
 
     // Fetch live quote if we need referenceValue for percentage mode or metadata
-    if ((valueMode === 'percentage' && resolvedRef === null) || !resolvedName || !resolvedCurrency) {
+    if (
+      (valueMode === 'percentage' && resolvedRef === null) ||
+      !resolvedName ||
+      !resolvedCurrency ||
+      !resolvedExchange
+    ) {
       try {
         const quotes = await getQuotesForSymbols([cleanSymbol], false);
         const q = quotes[cleanSymbol];
         if (q && typeof q.price === 'number' && q.price > 0) {
           if (!resolvedName && q.name) resolvedName = q.name;
           if (!resolvedCurrency && q.currency) resolvedCurrency = q.currency;
+          if (!resolvedExchange && q.exchange) resolvedExchange = q.exchange;
           if (valueMode === 'percentage' && resolvedRef === null) {
             resolvedRef = metric === 'rsi' ? (q.rsi14 ?? null) : q.price;
           }
@@ -1663,6 +1677,7 @@ app.post('/api/triggers', async (req, res) => {
       symbol: cleanSymbol,
       name: resolvedName,
       currency: resolvedCurrency,
+      exchange: resolvedExchange,
       metric,
       valueMode,
       condition,
@@ -1678,7 +1693,7 @@ app.post('/api/triggers', async (req, res) => {
       note: typeof note === 'string' ? note : undefined,
     });
 
-    return res.status(201).json(created);
+    return res.status(201).json(enrichTriggerWithMarketStatus(created));
   } catch (err: any) {
     console.error('Eroare la POST /api/triggers:', err);
     return res.status(500).json({
@@ -1712,7 +1727,7 @@ app.put('/api/triggers/:id', async (req, res) => {
       resetTriggered: Boolean(body.resetTriggered),
     });
     await scheduleNextAutoRearm();
-    return res.json(updated);
+    return res.json(enrichTriggerWithMarketStatus(updated));
   } catch (err: any) {
     if (err.message?.includes('not found')) {
       return res.status(404).json({ error: err.message });

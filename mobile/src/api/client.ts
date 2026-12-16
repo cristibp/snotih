@@ -552,6 +552,7 @@ export interface CreateTriggerPayload {
   symbol: string;
   name?: string;
   currency?: string;
+  exchange?: string;
   metric: TriggerMetric;
   valueMode: TriggerValueMode;
   condition: TriggerCondition;

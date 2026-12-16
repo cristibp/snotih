@@ -122,6 +122,7 @@ export default function QuickPriceTriggerModal({
         symbol,
         name: quote?.name || symbol,
         currency: quote?.currency,
+        exchange: quote?.exchange,
         metric: 'price',
         valueMode,
         condition,
@@ -176,6 +177,18 @@ export default function QuickPriceTriggerModal({
               {quote?.name ? (
                 <Text style={[styles.subtitleText, { color: colors.textMuted }]} numberOfLines={1}>
                   {quote.name}
+                </Text>
+              ) : null}
+              {quote?.marketStatus ? (
+                <Text
+                  style={[
+                    styles.subtitleText,
+                    { color: quote.marketStatus.isOpen ? '#10B981' : '#F59E0B', fontWeight: '600' },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {quote.marketStatus.isOpen ? '🟢' : '🔴'} {quote.marketStatus.exchangeName} •{' '}
+                  {quote.marketStatus.roTimeWindowLabel}
                 </Text>
               ) : null}
             </View>

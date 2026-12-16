@@ -64,6 +64,7 @@ export default function TriggersScreen({
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [selectedSymbol, setSelectedSymbol] = useState<string>('');
   const [selectedName, setSelectedName] = useState<string>('');
+  const [selectedExchange, setSelectedExchange] = useState<string>('');
   const [selectedQuote, setSelectedQuote] = useState<MarketQuote | null>(null);
   const [isLoadingQuote, setIsLoadingQuote] = useState<boolean>(false);
 
@@ -137,11 +138,12 @@ export default function TriggersScreen({
     }
   }, [isActive, loadTriggers]);
 
-  const handleSelectSymbol = useCallback(async (symbol: string, name?: string) => {
+  const handleSelectSymbol = useCallback(async (symbol: string, name?: string, exchange?: string) => {
     const clean = symbol.trim().toUpperCase();
     if (!clean) return;
     setSelectedSymbol(clean);
     setSelectedName(name || clean);
+    setSelectedExchange(exchange || '');
     setSearchQuery('');
     setSearchResults([]);
     setIsLoadingQuote(true);
@@ -152,6 +154,9 @@ export default function TriggersScreen({
       setSelectedQuote(q);
       if (q?.name && !name) {
         setSelectedName(q.name);
+      }
+      if (q?.exchange && !exchange) {
+        setSelectedExchange(q.exchange);
       }
     } catch {
       setSelectedQuote(null);
@@ -279,6 +284,7 @@ export default function TriggersScreen({
         symbol: selectedSymbol,
         name: selectedName || selectedQuote?.name,
         currency: selectedQuote?.currency,
+        exchange: selectedExchange || selectedQuote?.exchange,
         metric,
         valueMode,
         condition,
@@ -316,9 +322,13 @@ export default function TriggersScreen({
       if (summary.notifications.length > 0 && onNotificationsFired) {
         onNotificationsFired(summary.notifications);
       }
+      const skippedText =
+        summary.skippedClosedCount && summary.skippedClosedCount > 0
+          ? ` • Sărite (bursă închisă): ${summary.skippedClosedCount}`
+          : '';
       setStatusMessage({
         type: 'ok',
-        text: `Verificate ${summary.totalChecked} triggere active • Declanșate: ${summary.totalTriggered}${
+        text: `Verificate ${summary.totalChecked} triggere active${skippedText} • Declanșate: ${summary.totalTriggered}${
           summary.discordNotifiedCount > 0 ? ` • Discord: ${summary.discordNotifiedCount}` : ''
         }.`,
       });
@@ -513,7 +523,7 @@ export default function TriggersScreen({
         <View style={styles.headerTextCol}>
           <Text style={[styles.title, { color: colors.text }]}>🎯 Triggere Preț & RSI</Text>
           <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            Persistență GitHub • Verificare automată la 10 min • Discord & Popup 20s
+            Persistență GitHub • Program pe bursă • Verificare la 10 min • Discord & Popup 20s
           </Text>
         </View>
         <TouchableOpacity
@@ -621,7 +631,7 @@ export default function TriggersScreen({
               <TouchableOpacity
                 key={item.symbol}
                 style={[styles.searchResultRow, { borderBottomColor: colors.cardBorder }]}
-                onPress={() => handleSelectSymbol(item.symbol, item.name)}
+                onPress={() => handleSelectSymbol(item.symbol, item.name, item.exchange)}
                 activeOpacity={0.7}
               >
                 <View style={{ flex: 1 }}>
@@ -656,10 +666,24 @@ export default function TriggersScreen({
               {isLoadingQuote ? (
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>Se încarcă cotația...</Text>
               ) : selectedQuote && selectedQuote.price > 0 ? (
-                <Text style={{ color: '#3B82F6', fontSize: 12, fontWeight: '700' }}>
-                  Preț: {selectedQuote.price.toFixed(2)} {selectedQuote.currency} • RSI 14:{' '}
-                  {typeof selectedQuote.rsi14 === 'number' ? selectedQuote.rsi14.toFixed(1) : 'N/A'}
-                </Text>
+                <View style={{ gap: 2 }}>
+                  <Text style={{ color: '#3B82F6', fontSize: 12, fontWeight: '700' }}>
+                    Preț: {selectedQuote.price.toFixed(2)} {selectedQuote.currency} • RSI 14:{' '}
+                    {typeof selectedQuote.rsi14 === 'number' ? selectedQuote.rsi14.toFixed(1) : 'N/A'}
+                  </Text>
+                  {selectedQuote.marketStatus && (
+                    <Text
+                      style={{
+                        color: selectedQuote.marketStatus.isOpen ? '#10B981' : '#F59E0B',
+                        fontSize: 11,
+                        fontWeight: '600',
+                      }}
+                    >
+                      {selectedQuote.marketStatus.isOpen ? '🟢 Piață deschisă' : '🔴 Piață închisă'} •{' '}
+                      {selectedQuote.marketStatus.exchangeName} ({selectedQuote.marketStatus.roTimeWindowLabel})
+                    </Text>
+                  )}
+                </View>
               ) : (
                 <Text style={{ color: colors.textMuted, fontSize: 12 }}>
                   Cotația live nu este disponibilă momentan.
@@ -670,6 +694,7 @@ export default function TriggersScreen({
               onPress={() => {
                 setSelectedSymbol('');
                 setSelectedName('');
+                setSelectedExchange('');
                 setSelectedQuote(null);
               }}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1054,6 +1079,31 @@ export default function TriggersScreen({
                           </Text>
                         </View>
                       )}
+                      {rule.marketStatus && (
+                        <View
+                          testID={`trigger-market-pill-${rule.symbol}`}
+                          style={[
+                            styles.statusPill,
+                            {
+                              borderColor: rule.marketStatus.isOpen ? '#10B981' : '#94A3B8',
+                              backgroundColor: rule.marketStatus.isOpen
+                                ? 'rgba(16, 185, 129, 0.1)'
+                                : 'rgba(148, 163, 184, 0.1)',
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusPillText,
+                              { color: rule.marketStatus.isOpen ? '#10B981' : colors.textMuted },
+                            ]}
+                          >
+                            {rule.marketStatus.isOpen
+                              ? `🟢 ${rule.marketStatus.exchangeName}`
+                              : `🔴 Bursă închisă • ${rule.marketStatus.exchangeCode}`}
+                          </Text>
+                        </View>
+                      )}
                     </View>
 
                     <TouchableOpacity
@@ -1076,6 +1126,12 @@ export default function TriggersScreen({
                   ) : null}
 
                   <View style={styles.triggerMetaRow}>
+                    {rule.marketStatus && (
+                      <Text style={[styles.triggerMetaText, { color: colors.textMuted }]}>
+                        🕒 {rule.marketStatus.exchangeName}: {rule.marketStatus.roTimeWindowLabel}
+                        {!rule.marketStatus.isOpen ? ` (${rule.marketStatus.reason})` : ''}
+                      </Text>
+                    )}
                     {typeof rule.lastValue === 'number' && (
                       <Text style={[styles.triggerMetaText, { color: colors.textMuted }]}>
                         Ultima valoare: {rule.lastValue.toFixed(rule.metric === 'rsi' ? 1 : 2)}

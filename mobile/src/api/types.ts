@@ -277,6 +277,8 @@ export interface WatchlistSymbolMeta {
 export interface MarketQuote {
   symbol: string;
   name?: string;
+  exchange?: string;
+  marketStatus?: ExchangeScheduleInfo;
   /** Latest reported trailing-twelve-month P/E; null when unavailable or non-positive. */
   peRatio?: number | null;
   peRatioAsOf?: string; // YYYY-MM-DD
@@ -497,12 +499,26 @@ export interface CompositeScoreResponse {
 export type TriggerMetric = 'price' | 'rsi';
 export type TriggerValueMode = 'absolute' | 'percentage';
 export type TriggerCondition = 'above' | 'below';
+export type ExchangeRegion = 'US' | 'EU' | 'UK' | 'ASIA' | 'CA' | 'AU' | 'GLOBAL';
+
+export interface ExchangeScheduleInfo {
+  exchangeCode: string;
+  exchangeName: string;
+  region: ExchangeRegion;
+  timezone: string;
+  scheduleLabel: string;
+  isOpen: boolean;
+  reason: string;
+  localTimeStr: string;
+  roTimeWindowLabel: string;
+}
 
 export interface TriggerRule {
   id: string;
   symbol: string;
   name?: string;
   currency?: string;
+  exchange?: string;
   metric: TriggerMetric;
   valueMode: TriggerValueMode;
   condition: TriggerCondition;
@@ -521,6 +537,7 @@ export interface TriggerRule {
   lastValue?: number | null;
   triggeredAt?: string | null;
   lastTriggeredValue?: number | null;
+  marketStatus?: ExchangeScheduleInfo;
 }
 
 export interface TriggersConfigInfo {
@@ -553,6 +570,7 @@ export interface TriggerCheckSummary {
   timestamp: string;
   totalChecked: number;
   totalTriggered: number;
+  skippedClosedCount?: number;
   rearmedCount?: number;
   discordNotifiedCount: number;
   notifications: TriggerNotification[];

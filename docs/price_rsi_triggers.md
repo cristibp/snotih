@@ -32,7 +32,7 @@ Types are defined in [types.ts](file:///Users/cristianbatusel/IdeaProjects/snoti
 - `TriggerValueMode`: `'absolute' | 'percentage'`
 - `TriggerCondition`: `'above' | 'below'`
 - `TriggerRule`:
-  - `id`, `symbol`, `name`, `currency`
+  - `id`, `symbol`, `name`, `currency`, `exchange`
   - `metric`, `valueMode`, `condition`
   - `targetValue`: absolute threshold or percentage magnitude (e.g. `5` for `±5%`)
   - `referenceValue`: baseline price or RSI captured when creating a percentage trigger
@@ -40,6 +40,7 @@ Types are defined in [types.ts](file:///Users/cristianbatusel/IdeaProjects/snoti
   - `sendToDiscord`: boolean (default `true`)
   - `enabled`: boolean (default `true`)
   - `lastCheckedAt`, `lastValue`, `triggeredAt`, `lastTriggeredValue`
+  - `marketStatus`: transient `ExchangeScheduleInfo` computed at API response / evaluation time (stripped before persisting to `triggers.json`)
 
 ### Storage & Sync ([githubTriggersService.ts](file:///Users/cristianbatusel/IdeaProjects/snotih/backend/src/services/githubTriggersService.ts))
 - **Primary Store**: GitHub repository `cristibp/favorites`, file `triggers.json`, branch `main` via `@octokit/rest` (authenticated with `GITHUB_TRIGGERS_TOKEN` or `GITHUB_FAVORITES_TOKEN`).
@@ -55,7 +56,14 @@ Types are defined in [types.ts](file:///Users/cristianbatusel/IdeaProjects/snoti
 Implemented in [triggerCheckService.ts](file:///Users/cristianbatusel/IdeaProjects/snotih/backend/src/services/triggerCheckService.ts):
 
 1. **Scheduler**: `startTriggersScheduler()` is started inside `app.listen(...)` in [index.ts](file:///Users/cristianbatusel/IdeaProjects/snotih/backend/src/index.ts) and runs `checkAllTriggers()` every 10 minutes.
-2. **Quote & RSI Fetch**: Collects unique symbols across all enabled triggers and fetches live `price` and `rsi14` via `getQuotesForSymbols(uniqueSymbols, true)`.
+2. **Exchange-Schedule Availability Gating ([exchangeScheduleService.ts](file:///Users/cristianbatusel/IdeaProjects/snotih/backend/src/services/exchangeScheduleService.ts))**:
+   - Before fetching quotes, `checkAllTriggers()` calls `getExchangeScheduleStatus()` for each enabled trigger. Triggers whose exchange is currently closed (outside trading hours, lunch break, weekend, or cached holiday) are skipped (`skippedClosedCount`) without making quote API calls.
+   - **Resolution Rules (`resolveSymbolExchange`)**: Resolves by crypto pair (`-USD`, `-EUR`, etc. → 24/7), Forex (`=X` → 24/5), Futures (`=F`, `.NYB` → Globex), known index overrides (`^GDAXI`, `^VIX`, `^NDX`, etc.), exchange suffixes (`.DE`, `.XD`, `.AS`, `.PA`, `.MI`, `.L`, `.SG`, `.SW`, `.T`, `.HK`, `.TO`, etc.), exchange/timezone hints, and defaults plain tickers (e.g. `AAPL`, `BRK-B`) to US (`NYSE / NASDAQ`, `09:30–16:00 America/New_York`).
+   - **Schedule & Holiday Caching**:
+     - `dtfCache`: caches `Intl.DateTimeFormat` instances per IANA timezone (DST-aware).
+     - `scheduleStatusCache`: caches computed `ExchangeScheduleInfo` per `exchangeCode|minuteBucket` (bounded to 500 entries) so multiple triggers on the same exchange reuse one calculation within the same minute without recomputing timezone parts.
+     - `exchangeTradingPeriodCache`: caches live Yahoo Finance `currentTradingPeriod.regular` windows per `exchangeCode|YYYY-MM-DD` (bounded to 200 entries), recorded only while the static session is open (`recordExchangeTradingPeriod`). On market holidays or early closes, subsequent 10-minute checks for any symbol on that exchange skip quote fetching for the rest of that local trading day, and reset automatically on the next calendar day.
+3. **Quote & RSI Fetch**: Collects unique symbols across open-exchange triggers and fetches live `price` and `rsi14` via `getQuotesForSymbols(uniqueSymbols, true)`, then re-verifies `getExchangeScheduleStatus()` against live `regularMarketPeriod`.
 3. **Rule Evaluation (`evaluateTriggerRule`)**:
    - `above`: `currentValue >= effectiveTarget`
    - `below`: `currentValue <= effectiveTarget`
@@ -110,7 +118,7 @@ Defined in [index.ts](file:///Users/cristianbatusel/IdeaProjects/snotih/backend/
 
 ## 7. Verification
 
-- Backend unit tests ([triggersService.test.js](file:///Users/cristianbatusel/IdeaProjects/snotih/backend/test/triggersService.test.js) and full suite): `cd backend && npm test` (71/71 passing).
-- Mobile TypeScript check: `cd mobile && npm run typecheck`.
-- Mobile compatibility tests: `cd mobile && npm run test:compat` (16/16 passing).
-- Mobile web build & ES5 check: `cd mobile && npm run build:web`.
+- **Backend unit tests** ([triggersService.test.js](file:///Users/cristianbatusel/IdeaProjects/snotih/backend/test/triggersService.test.js) and full suite): `cd backend && npm test` (75/75 passing).
+- **Mobile TypeScript check**: `cd mobile && npm run typecheck`.
+- **Mobile compatibility tests**: `cd mobile && npm run test:compat` (16/16 passing).
+- **Mobile web build & ES5 check**: `cd mobile && npm run build:web`.

@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { MarketQuote, WatchlistSymbolMeta } from '../types';
 import { watchlistConfig } from '../config/watchlistConfig';
+import { getExchangeScheduleStatus, recordExchangeTradingPeriod } from './exchangeScheduleService';
 import { getForwardPriceEarnings, getPriceEarnings } from './marketFundamentalsService';
 import { calculateRSI } from './rsiService';
 
@@ -153,6 +154,31 @@ export async function fetchYahooQuote(symbol: string): Promise<MarketQuote | nul
     const name = meta.shortName || meta.longName || cleanSym;
     const fiftyTwoWeekHigh = parsePositiveMetric(meta.fiftyTwoWeekHigh);
     const fiftyTwoWeekLow = parsePositiveMetric(meta.fiftyTwoWeekLow);
+    const exchange =
+      (typeof meta.fullExchangeName === 'string' && meta.fullExchangeName.trim()) ||
+      (typeof meta.exchangeName === 'string' && meta.exchangeName.trim()) ||
+      undefined;
+    const exchangeTimezoneName =
+      typeof meta.exchangeTimezoneName === 'string' && meta.exchangeTimezoneName.trim()
+        ? meta.exchangeTimezoneName.trim()
+        : undefined;
+    const regularMeta = meta.currentTradingPeriod?.regular;
+    const regularMarketPeriod =
+      regularMeta &&
+      typeof regularMeta.start === 'number' &&
+      Number.isFinite(regularMeta.start) &&
+      typeof regularMeta.end === 'number' &&
+      Number.isFinite(regularMeta.end) &&
+      regularMeta.end > regularMeta.start
+        ? { start: regularMeta.start, end: regularMeta.end }
+        : undefined;
+
+    if (regularMarketPeriod) {
+      recordExchangeTradingPeriod(cleanSym, regularMarketPeriod, {
+        exchangeHint: exchange,
+        timezoneHint: exchangeTimezoneName,
+      });
+    }
 
     if (fiftyTwoWeekHigh !== null || fiftyTwoWeekLow !== null) {
       range52WeekCache.set(cleanSym, {
@@ -164,6 +190,9 @@ export async function fetchYahooQuote(symbol: string): Promise<MarketQuote | nul
     return {
       symbol: cleanSym,
       name,
+      exchange,
+      exchangeTimezoneName,
+      regularMarketPeriod,
       price,
       change: Number(change.toFixed(4)),
       changePercent: Number(changePercent.toFixed(2)),
@@ -313,6 +342,11 @@ export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = 
       ...cached.quote,
       source: 'cached',
       cachedAt: cached.cachedAt,
+      marketStatus: getExchangeScheduleStatus(cleanSym, now, {
+        exchangeHint: cached.quote.exchange,
+        timezoneHint: cached.quote.exchangeTimezoneName,
+        regularMarketPeriod: cached.quote.regularMarketPeriod,
+      }),
     };
   }
 
@@ -340,6 +374,11 @@ export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = 
       forwardPeRatio,
       ...(range52Week ?? {}),
       rsi14,
+      marketStatus: getExchangeScheduleStatus(cleanSym, now, {
+        exchangeHint: quote.exchange,
+        timezoneHint: quote.exchangeTimezoneName,
+        regularMarketPeriod: quote.regularMarketPeriod,
+      }),
     };
     quoteMemoryCache.set(cleanSym, {
       quote,
@@ -355,6 +394,11 @@ export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = 
       source: 'cached',
       cachedAt: cached.cachedAt,
       stale: true,
+      marketStatus: getExchangeScheduleStatus(cleanSym, now, {
+        exchangeHint: cached.quote.exchange,
+        timezoneHint: cached.quote.exchangeTimezoneName,
+        regularMarketPeriod: cached.quote.regularMarketPeriod,
+      }),
     };
   }
 
@@ -372,6 +416,7 @@ export async function getQuoteForSymbol(symbol: string, forceRefresh: boolean = 
     timestamp: now,
     source: 'yahoo',
     error: 'Cotatie indisponibila',
+    marketStatus: getExchangeScheduleStatus(cleanSym, now),
   };
 }
 
