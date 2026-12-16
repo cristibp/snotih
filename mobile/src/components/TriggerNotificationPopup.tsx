@@ -242,10 +242,12 @@ export default function TriggerNotificationPopup({
 const styles = StyleSheet.create({
   container: {
     position: Platform.OS === 'web' ? ('fixed' as any) : 'absolute',
-    top: 14,
+    top: 0,
+    bottom: 0,
     right: 14,
     left: 14,
-    alignItems: 'flex-end',
+    justifyContent: 'center',
+    alignItems: 'center',
     zIndex: 100002,
     gap: 8,
   },
