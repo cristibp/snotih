@@ -557,6 +557,7 @@ export interface TriggerNotification {
   targetValue: number;
   effectiveTarget: number;
   actualValue: number;
+  currentPrice?: number;
   sendToDiscord: boolean;
   discordNotified: boolean;
   autoRearm?: boolean;

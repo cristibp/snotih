@@ -227,7 +227,6 @@ export default function FavoritesBloombergGrid({
   const pinnedByList = controlledPinnedByList ?? internalPinnedByList;
   const [refreshingSymbols, setRefreshingSymbols] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [confirmRemoveSymbol, setConfirmRemoveSymbol] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState<boolean>(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -1241,31 +1240,7 @@ export default function FavoritesBloombergGrid({
             );
           })()}
 
-          {/* Search toggle & Add Symbol shortcuts */}
-          {!isKiosk && !isDesktop && (
-            <TouchableOpacity
-              style={[
-                styles.headerActionBtn,
-                (isSearchOpen || searchQuery.trim().length > 0)
-                  ? { backgroundColor: 'rgba(59, 130, 246, 0.2)', borderColor: '#3B82F6' }
-                  : {
-                    backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
-                    borderColor: colors.cardBorder,
-                  },
-              ]}
-              onPress={() => {
-                if (isSearchOpen && searchQuery) {
-                  setSearchQuery('');
-                }
-                setIsSearchOpen((prev) => !prev);
-              }}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Caută simboluri în watchlist-uri"
-            >
-              <Text style={[styles.headerActionBtnText, { color: colors.text }]}>🔍</Text>
-            </TouchableOpacity>
-          )}
+          {/* Add Symbol shortcut */}
 
           {!isKiosk && onOpenAddModal && (
             <TouchableOpacity
@@ -1336,8 +1311,8 @@ export default function FavoritesBloombergGrid({
         </View>
       </View>
 
-      {/* Search bar across watchlists (always visible on desktop, collapsible on mobile/tablet) */}
-      {!isKiosk && (isDesktop || isSearchOpen || searchQuery.trim().length > 0) && (
+      {/* Search bar across watchlists (visible on desktop, tablet, and mobile) */}
+      {!isKiosk && (
         <View style={styles.searchSection}>
           <View
             style={[
@@ -1355,7 +1330,6 @@ export default function FavoritesBloombergGrid({
               onChangeText={setSearchQuery}
               placeholder="🔍 Caută simbol existent în watchlist-uri..."
               placeholderTextColor={colors.textMuted}
-              autoFocus={!isDesktop}
               autoCapitalize="characters"
             />
             {searchQuery.length > 0 && (

@@ -467,3 +467,48 @@ test('exchangeScheduleService caches status per exchange-minute and resets clean
   assert.equal(getExchangeScheduleStatus('MSFT', Date.UTC(2026, 11, 15, 15, 0, 0)).isOpen, true);
   resetExchangeScheduleCacheForTests();
 });
+
+test('RSI trigger notification includes current price quote', async () => {
+  const tempFile = makeTempTriggersPath();
+  setTriggersFilePathForTests(tempFile);
+  clearTriggerNotificationsForTests();
+
+  const created = await createTrigger({
+    symbol: 'NVDA',
+    name: 'NVIDIA Corp.',
+    currency: 'USD',
+    metric: 'rsi',
+    valueMode: 'absolute',
+    condition: 'below',
+    targetValue: 35,
+    sendToDiscord: false,
+  });
+
+  const usOpenMs = Date.UTC(2026, 11, 14, 15, 0, 0);
+  const summary = await checkAllTriggers({
+    nowMs: usOpenMs,
+    quoteFetcher: async () => ({
+      NVDA: {
+        symbol: 'NVDA',
+        name: 'NVIDIA Corp.',
+        price: 124.5,
+        currency: 'USD',
+        change: -4.2,
+        changePercent: -3.26,
+        rsi14: 29.8,
+        lastUpdated: new Date().toISOString(),
+        cached: false,
+      },
+    }),
+  });
+
+  assert.equal(summary.totalTriggered, 1);
+  const notif = summary.notifications.find((n) => n.triggerId === created.id);
+  assert.ok(notif);
+  assert.equal(notif.actualValue, 29.8);
+  assert.equal(notif.currentPrice, 124.5);
+  assert.match(notif.message, /RSI \(14\) 29\.8/);
+  assert.match(notif.message, /Preț: 124\.50 USD/);
+
+  await deleteTrigger(created.id);
+});

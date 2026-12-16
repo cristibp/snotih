@@ -168,7 +168,8 @@ function formatTriggerValue(metric: TriggerRule['metric'], value: number, curren
 function buildTriggerMessage(
   rule: TriggerRule,
   actualValue: number,
-  effectiveTarget: number
+  effectiveTarget: number,
+  currentPrice?: number
 ): string {
   const metricLabel = rule.metric === 'rsi' ? 'RSI (14)' : 'Preț';
   const dirLabel = rule.condition === 'above' ? '≥' : '≤';
@@ -178,8 +179,12 @@ function buildTriggerMessage(
     rule.valueMode === 'percentage'
       ? ` (${rule.condition === 'above' ? '+' : '-'}${rule.targetValue}%)`
       : '';
+  const priceSuffix =
+    rule.metric === 'rsi' && typeof currentPrice === 'number' && Number.isFinite(currentPrice) && currentPrice > 0
+      ? ` (Preț: ${formatTriggerValue('price', currentPrice, rule.currency)})`
+      : '';
 
-  return `${rule.symbol}: ${metricLabel} ${actualStr} a atins pragul ${dirLabel} ${targetStr}${modeSuffix}`;
+  return `${rule.symbol}: ${metricLabel} ${actualStr} a atins pragul ${dirLabel} ${targetStr}${modeSuffix}${priceSuffix}`;
 }
 
 export async function sendTriggerDiscordAlerts(
@@ -416,12 +421,13 @@ export async function checkAllTriggers(
           targetValue: rule.targetValue,
           effectiveTarget,
           actualValue,
+          currentPrice: quote.price,
           sendToDiscord: rule.sendToDiscord,
           discordNotified: false,
           autoRearm: Boolean(nextRule.autoRearm),
           rearmIntervalSeconds: intervalSec,
           rearmAt,
-          message: buildTriggerMessage(nextRule, actualValue, effectiveTarget),
+          message: buildTriggerMessage(nextRule, actualValue, effectiveTarget, quote.price),
           triggeredAt: now,
         };
         newNotifications.push(notification);

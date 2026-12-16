@@ -38,7 +38,7 @@ import {
 } from './services/predictorService';
 import { computeRonEurIntradayAverage, getBucharestDateTime } from './services/intradayService';
 import { fetchMoneyMarketData } from './services/moneyMarketService';
-import { getYieldCurveStatus } from './services/macroService';
+import { formatRecessionDiscordSection, getYieldCurveStatus } from './services/macroService';
 import { loadWatchlistSymbols } from './services/watchlistCsvLoader';
 import { getQuotesForSymbols, searchMarketSymbols } from './services/marketQuoteService';
 import { fetchWatchlistCandles } from './services/marketHistoryService';
@@ -386,11 +386,15 @@ app.post('/api/trigger-webhook', async (req, res) => {
     const prevBnrRate = prevDay ? prevDay.eurRonBnr : rates.eurRonBnr;
     const prevDateStr = prevDay ? prevDay.date : effectiveCurrentDate;
 
-    // Calculam datele de piata intraday, predictorul BNR 13:00 si piata monetara (ROBOR/IRCC)
+    // Calculam datele de piata intraday, predictorul BNR 13:00, piata monetara (ROBOR/IRCC) si raportul de recesiune
     const moneyMarket = await fetchMoneyMarketData();
-    const [predictor, intradayAvg] = await Promise.all([
+    const [predictor, intradayAvg, recessionStatus] = await Promise.all([
       generateBnrRatePrediction(effectiveCurrentDate, moneyMarket),
       computeRonEurIntradayAverage(prevDateStr, effectiveCurrentDate, prevBnrRate),
+      getYieldCurveStatus(false).catch((err) => {
+        console.warn('[trigger-webhook] Nu s-a putut prelua raportul de recesiune:', err?.message || err);
+        return null;
+      }),
     ]);
 
     const nowBucharest = getBucharestDateTime(new Date());
@@ -509,6 +513,11 @@ app.post('/api/trigger-webhook', async (req, res) => {
       }
     } else {
       textSummary += `• Nu există date disponibile pentru luna precedentă.\n`;
+    }
+    if (recessionStatus) {
+      textSummary += formatRecessionDiscordSection(recessionStatus);
+    } else {
+      textSummary += `📉 **Raport Risc de Recesiune:** _Date indisponibile momentan._\n\n`;
     }
     textSummary += `\n🔗 <https://snotih.netlify.app/>`;
 
@@ -655,6 +664,7 @@ app.post('/api/trigger-webhook', async (req, res) => {
       intradayAverage: intradayAvg,
       predictor,
       moneyMarket,
+      recession: recessionStatus,
       textSummary,
     };
 
@@ -672,6 +682,7 @@ app.post('/api/trigger-webhook', async (req, res) => {
       intradayAverage: intradayAvg,
       predictor,
       moneyMarket,
+      recession: recessionStatus,
     });
   } catch (err: any) {
     console.error('Eroare in /api/trigger-webhook:', describeWebhookError(err));

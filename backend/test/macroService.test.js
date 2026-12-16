@@ -9,6 +9,7 @@ const {
 const { defaultMacroConfig } = require('../dist/config/macroConfig');
 const {
   getYieldCurveStatus,
+  formatRecessionDiscordSection,
   resetMacroMemoryCache,
   getMacroPreviousRegime,
   setMacroPreviousRegime,
@@ -207,4 +208,47 @@ test('getYieldCurveStatus caches in memory with TTL and serves subsequent calls 
   assert.equal(status2.cached, true);
   assert.equal(status2.history.length, 10);
   assert.equal(status2.score, status1.score);
+});
+
+test('formatRecessionDiscordSection formats score, regime, spreads, and description for daily report', () => {
+  const section = formatRecessionDiscordSection({
+    score: 42,
+    regime: 'FLATTENING',
+    regimeNumber: 1,
+    regimeLabel: 'Aplatizare',
+    description: 'Curba se aplatizează treptat.',
+    current: {
+      date: '2026-12-15',
+      t10y2y_bps: 15,
+      t10y3m_bps: 8,
+      sma5_10y2y: 16,
+      sma5_10y3m: 10,
+      delta_20d_10y3m: -5,
+      delta_60d_10y3m: -12,
+      is_inverted_2y: false,
+      is_inverted_3m: false,
+      days_since_last_inversion_2y: 120,
+      days_since_last_inversion_3m: 95,
+      steepening_type: 'NEUTRAL',
+    },
+    components: {
+      score3m: 40,
+      score2y: 35,
+      scoreSteepening: 10,
+      weight3m: 0.5,
+      weight2y: 0.3,
+      weightSteepening: 0.2,
+    },
+    history: [],
+    lastUpdated: '2026-12-16T00:00:00.000Z',
+    cached: false,
+  });
+
+  assert.match(section, /Raport Risc de Recesiune/);
+  assert.match(section, /42\/100/);
+  assert.match(section, /Aplatizare/);
+  assert.match(section, /Spread 10Y-3M: `8 bps`/);
+  assert.match(section, /Spread 10Y-2Y: `15 bps`/);
+  assert.match(section, /95 zile/);
+  assert.match(section, /Curba se aplatizează treptat\./);
 });

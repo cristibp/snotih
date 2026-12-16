@@ -202,6 +202,39 @@ async function computeYieldCurveStatus(config: MacroConfig = defaultMacroConfig)
   return response;
 }
 
+export function formatRecessionDiscordSection(status: YieldCurveStatusResponse): string {
+  const regimeEmoji =
+    status.regime === 'UNINVERSION_CRITICAL'
+      ? '🔴'
+      : status.regime === 'INVERTED'
+        ? '🟠'
+        : status.regime === 'FLATTENING'
+          ? '🟡'
+          : '🟢';
+
+  const steepSign = status.current.delta_20d_10y3m > 0 ? '+' : '';
+  const daysSinceInv =
+    status.current.days_since_last_inversion_3m !== null
+      ? `${status.current.days_since_last_inversion_3m} zile`
+      : 'Niciuna în 400z';
+
+  const lines: string[] = [
+    `📉 **Raport Risc de Recesiune (Curba Randamentelor US — ${status.current.date}):**`,
+    `• Scor Recesiune: \`${status.score}/100\` │ Regim: ${regimeEmoji} \`${status.regimeLabel}\` (${status.regime})`,
+    `• Spread 10Y-3M: \`${status.current.t10y3m_bps} bps\` (SMA5: \`${status.current.sma5_10y3m} bps\`)`,
+    `• Spread 10Y-2Y: \`${status.current.t10y2y_bps} bps\` (SMA5: \`${status.current.sma5_10y2y} bps\`)`,
+    `• Steepening 20z: \`${steepSign}${status.current.delta_20d_10y3m} bps\` (${status.current.steepening_type})`,
+    `• Zile de la ultima inversare (10Y-3M): \`${daysSinceInv}\``,
+    `• _${status.description}_`,
+  ];
+
+  if (status.warning) {
+    lines.push(`• ⚠️ _${status.warning}_`);
+  }
+
+  return lines.join('\n') + '\n\n';
+}
+
 /**
  * Punctul principal de intrare pentru obtinerea starii curbei randamentelor.
  * Gestioneaza cache-ul in memorie cu TTL, deduplicarea promisiunilor paralele (mutex lock)
