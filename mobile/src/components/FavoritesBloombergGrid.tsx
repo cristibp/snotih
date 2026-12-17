@@ -1610,6 +1610,7 @@ const styles = StyleSheet.create({
   },
   titleArea: {
     flex: 1,
+    minWidth: 160,
   },
   badgeTitleRow: {
     flexDirection: 'row',
@@ -1640,6 +1641,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
+    flexShrink: 1,
+    maxWidth: '100%',
     gap: 6,
   },
   sortToggleBtn: {
