@@ -23,6 +23,7 @@ import { CandlePoint, MarketEvent, MarketQuote, WatchlistVolumeSummary } from '.
 import { computeChartMeasurement } from '../services/chartMeasure';
 import { useTheme } from '../theme/ThemeContext';
 import ClockBatteryBadges from './ClockBatteryBadges';
+import CompositeScoreButton from './CompositeScoreButton';
 import WatchlistVolumeMetrics, { formatVolume } from './WatchlistVolumeMetrics';
 
 interface WatchlistChartProps {
@@ -38,6 +39,8 @@ interface WatchlistChartProps {
   isRefreshing?: boolean;
   onManualRefresh?: () => void;
   onPricePress?: (symbol: string, quote?: MarketQuote, price?: number) => void;
+  onCalculateScore?: (symbol: string) => void;
+  calculatingScoreSymbol?: string | null;
 }
 
 const TIMEFRAMES = [
@@ -45,6 +48,7 @@ const TIMEFRAMES = [
   { label: '5D', range: '5d', interval: '15m' },
   { label: '1M', range: '1mo', interval: '1d' },
   { label: '1Y', range: '1y', interval: '1d' },
+  { label: '3Y', range: '3y', interval: '1wk' },
   { label: '5Y', range: '5y', interval: '1wk' },
   { label: '10Y', range: '10y', interval: '1wk' },
 ];
@@ -62,6 +66,8 @@ export default function WatchlistChart({
   isRefreshing,
   onManualRefresh,
   onPricePress,
+  onCalculateScore,
+  calculatingScoreSymbol,
 }: WatchlistChartProps) {
   const { colors, isBlack } = useTheme();
   const [selectedTf, setSelectedTf] = useState<string>('1D');
@@ -594,6 +600,14 @@ export default function WatchlistChart({
                 {displayChangePercent.toFixed(2)}%)
               </Text>
             </View>
+
+            {onCalculateScore && (
+              <CompositeScoreButton
+                symbol={symbol}
+                onPress={onCalculateScore}
+                isLoading={calculatingScoreSymbol === symbol}
+              />
+            )}
 
             {activePoint && (
               <Text style={[styles.activeDetailsText, { color: colors.textMuted }]}>

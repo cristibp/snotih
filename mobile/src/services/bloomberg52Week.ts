@@ -20,6 +20,7 @@ const PERIOD_A11Y_NAMES: Record<string, string> = {
   '5D': '5 zile',
   '1M': '1 lună',
   '1Y': '52 săptămâni',
+  '3Y': '3 ani',
   '5Y': '5 ani',
   '10Y': '10 ani',
 };

@@ -51,6 +51,9 @@ export async function fetchWatchlistCandles(
   } else if (range === '1y') {
     resolvedRange = '1y';
     resolvedInterval = '1d';
+  } else if (range === '3y') {
+    resolvedRange = '3y';
+    resolvedInterval = '1wk';
   } else if (range === '5y') {
     resolvedRange = '5y';
     resolvedInterval = '1wk';

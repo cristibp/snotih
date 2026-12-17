@@ -52,7 +52,7 @@ type MobileSubMode = 'chart' | 'cards';
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
 const TIMEFRAME_STORAGE_KEY = '@watchlist_bloomberg_timeframe';
 const SORT_MODE_STORAGE_KEY = '@watchlist_bloomberg_sort_mode';
-const VALID_TIMEFRAMES = new Set(['1D', '5D', '1M', '1Y', '5Y', '10Y']);
+const VALID_TIMEFRAMES = new Set(['1D', '5D', '1M', '1Y', '3Y', '5Y', '10Y']);
 
 function readInitialTimeframe(): string {
   const raw = readStoredValue(TIMEFRAME_STORAGE_KEY);
@@ -123,7 +123,7 @@ export default function WatchlistScreen({
           setSortMode(raw);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     AsyncStorage.getItem(PINNED_STORAGE_KEY)
       .then((raw) => {
         if (!mounted || hasUserToggledPinRef.current || !raw) return;
@@ -132,7 +132,7 @@ export default function WatchlistScreen({
           setLocalPinnedByList(parsed as Record<string, string[]>);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     AsyncStorage.getItem(TIMEFRAME_STORAGE_KEY)
       .then((raw) => {
         if (!mounted || !raw || !VALID_TIMEFRAMES.has(raw)) return;
@@ -140,7 +140,7 @@ export default function WatchlistScreen({
           prev?.candlesBySymbol ? prev : { periodLabel: raw }
         );
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       mounted = false;
     };
@@ -518,21 +518,6 @@ export default function WatchlistScreen({
         {!isKiosk && viewMode === 'detail' && (
           <View style={styles.mobileTickerSection}>
             <View style={styles.mobileTickerHeader}>
-              <View style={styles.mobileListPickerWrap}>
-                <FavoriteListPicker
-                  allLists={allLists}
-                  activeListId={activeListId}
-                  defaultListId={defaultListId}
-                  pinnedCount={allPinnedSymbols.length}
-                  isSaving={listsSaving}
-                  onSwitchList={switchList}
-                  onCreateList={createList}
-                  onDeleteList={deleteListById}
-                  onUpdateList={updateListMeta}
-                  onSetDefault={setDefault}
-                />
-              </View>
-
               <View style={styles.mobileSubmodeToggle}>
                 <TouchableOpacity
                   style={[
@@ -880,6 +865,8 @@ export default function WatchlistScreen({
                 isRefreshing={isRefreshing}
                 onManualRefresh={manualRefresh}
                 onPricePress={handleOpenPriceTrigger}
+                onCalculateScore={scoreDialog.openCompositeScore}
+                calculatingScoreSymbol={scoreDialog.loadingSymbol}
               />
             </ScrollView>
           ) : (
@@ -1327,6 +1314,8 @@ export default function WatchlistScreen({
               isRefreshing={isRefreshing}
               onManualRefresh={manualRefresh}
               onPricePress={handleOpenPriceTrigger}
+              onCalculateScore={scoreDialog.openCompositeScore}
+              calculatingScoreSymbol={scoreDialog.loadingSymbol}
             />
           ) : (
             <View style={styles.emptyChartState}>
