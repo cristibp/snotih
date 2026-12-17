@@ -30,6 +30,7 @@ import {
   getEffectivePinnedSymbols,
   isValidBloombergSortMode,
   NEXT_BLOOMBERG_SORT_MODE,
+  PINNED_LIST_ID,
   sortBloombergFavorites,
   toggleEffectivePin,
 } from '../services/bloombergSort';
@@ -698,9 +699,17 @@ export default function FavoritesBloombergGrid({
         <View style={styles.tileHeader}>
           <View style={styles.tileIdentity}>
             <View style={styles.symbolRow}>
-              <Text style={[styles.symbolText, { color: colors.text }]} numberOfLines={1}>
-                {symbol}
-              </Text>
+              <TouchableOpacity
+                onPress={() => onSelectSymbol(symbol)}
+                activeOpacity={0.7}
+                hitSlop={{ top: 6, bottom: 6, left: 2, right: 6 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Vizualizează detaliat ${symbol}`}
+              >
+                <Text style={[styles.symbolText, { color: colors.text }]} numberOfLines={1}>
+                  {symbol}
+                </Text>
+              </TouchableOpacity>
               <Text
                 style={[styles.peText, { color: colors.textMuted }]}
                 accessibilityLabel={`P/E (ultimele 12 luni): ${peLabel === '—' ? 'indisponibil' : peLabel}${quote?.peRatioAsOf ? `, la ${quote.peRatioAsOf}` : ''}${forwardPeLabel ? `, Forward P/E: ${forwardPeLabel}` : ''}`}
@@ -1311,6 +1320,133 @@ export default function FavoritesBloombergGrid({
         </View>
       </View>
 
+      {/* Fast Watchlist Switcher Pills for Mobile / iPad mini / Kiosk */}
+      {allLists && onSwitchList && (isSidebarCollapsed || isKiosk) && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={styles.quickListScroll}
+          contentContainerStyle={styles.quickListContent}
+        >
+          {(allPinnedCount ?? 0) > 0 && (
+            <TouchableOpacity
+              style={[
+                styles.quickListPill,
+                {
+                  backgroundColor:
+                    (activeListId || listId) === PINNED_LIST_ID
+                      ? '#3B82F6'
+                      : isBlack
+                        ? '#1E293B'
+                        : '#E2E8F0',
+                  borderColor:
+                    (activeListId || listId) === PINNED_LIST_ID
+                      ? '#3B82F6'
+                      : isBlack
+                        ? '#334155'
+                        : '#CBD5E1',
+                },
+              ]}
+              onPress={() => onSwitchList(PINNED_LIST_ID)}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Watchlist Fixate (${allPinnedCount})`}
+            >
+              <Text
+                style={[
+                  styles.quickListPillText,
+                  {
+                    color:
+                      (activeListId || listId) === PINNED_LIST_ID ? '#FFFFFF' : colors.text,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                📌 Fixate ({allPinnedCount})
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity
+            style={[
+              styles.quickListPill,
+              {
+                backgroundColor:
+                  (activeListId || listId) === ALL_LISTS_ID
+                    ? '#3B82F6'
+                    : isBlack
+                      ? '#1E293B'
+                      : '#E2E8F0',
+                borderColor:
+                  (activeListId || listId) === ALL_LISTS_ID
+                    ? '#3B82F6'
+                    : isBlack
+                      ? '#334155'
+                      : '#CBD5E1',
+              },
+            ]}
+            onPress={() => onSwitchList(ALL_LISTS_ID)}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Watchlist Toate"
+          >
+            <Text
+              style={[
+                styles.quickListPillText,
+                {
+                  color:
+                    (activeListId || listId) === ALL_LISTS_ID ? '#FFFFFF' : colors.text,
+                },
+              ]}
+              numberOfLines={1}
+            >
+              🌐 Toate
+            </Text>
+          </TouchableOpacity>
+
+          {allLists.map((list) => {
+            const isActive = (activeListId || listId) === list.id;
+            const pillColor = list.color || '#3B82F6';
+            return (
+              <TouchableOpacity
+                key={list.id}
+                style={[
+                  styles.quickListPill,
+                  {
+                    backgroundColor: isActive
+                      ? pillColor
+                      : isBlack
+                        ? '#1E293B'
+                        : '#E2E8F0',
+                    borderColor: isActive
+                      ? pillColor
+                      : isBlack
+                        ? '#334155'
+                        : '#CBD5E1',
+                  },
+                ]}
+                onPress={() => onSwitchList(list.id)}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`Watchlist ${list.name}`}
+              >
+                <Text
+                  style={[
+                    styles.quickListPillText,
+                    { color: isActive ? '#FFFFFF' : colors.text },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {list.icon ? `${list.icon} ` : ''}
+                  {list.name} ({list.symbols?.length ?? 0})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
+
       {/* Search bar across watchlists (visible on desktop, tablet, and mobile) */}
       {!isKiosk && (
         <View style={styles.searchSection}>
@@ -1901,6 +2037,28 @@ const styles = StyleSheet.create({
   emptyAddBtnText: {
     color: '#FFFFFF',
     fontSize: 11,
+    fontWeight: '700',
+  },
+  quickListScroll: {
+    flexGrow: 0,
+    marginBottom: 8,
+  },
+  quickListContent: {
+    paddingHorizontal: 8,
+    gap: 6,
+    alignItems: 'center',
+  },
+  quickListPill: {
+    minHeight: 34,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 17,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  quickListPillText: {
+    fontSize: 12,
     fontWeight: '700',
   },
 });
