@@ -162,7 +162,7 @@ test('auto-rearm defaults to 5 minutes (300s), supports 30s, and rearms due trig
   clearTriggerNotificationsForTests();
 
   assert.equal(triggersConfig.defaultRearmIntervalSeconds, 300);
-  assert.deepEqual([...triggersConfig.rearmIntervalPresetsSeconds], [30, 300]);
+  assert.deepEqual([...triggersConfig.rearmIntervalPresetsSeconds], [30, 300, 900, 1800, 3600, 10800]);
 
   const defaultAutoTrigger = await createTrigger({
     symbol: 'MSFT',

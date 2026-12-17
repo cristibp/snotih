@@ -8,6 +8,7 @@ const REARM_INTERVAL_OPTIONS = [30, 300] as const;
 
 export function formatRearmIntervalLabel(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
+  if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600}h`;
   if (seconds % 60 === 0) return `${seconds / 60}m`;
   const mins = Math.floor(seconds / 60);
   const rem = seconds % 60;

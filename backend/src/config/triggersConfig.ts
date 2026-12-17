@@ -14,8 +14,8 @@ export const triggersConfig = {
       ? parsedDefaultRearmSeconds
       : 300,
 
-  /** Preset auto-rearm intervals in seconds shown in the UI (30s, 5m). */
-  rearmIntervalPresetsSeconds: [30, 300] as const,
+  /** Preset auto-rearm intervals in seconds shown in the UI (30s, 5m, 15m, 30m, 1h, 3h). */
+  rearmIntervalPresetsSeconds: [30, 300, 900, 1800, 3600, 10800] as const,
 
   /** Dedicated Discord webhook URL for Price & RSI trigger alerts. */
   discordWebhookUrl:

@@ -76,7 +76,8 @@ export default function TriggersScreen({
   const [sendToDiscord, setSendToDiscord] = useState<boolean>(true); // enabled by default
   const [autoRearm, setAutoRearm] = useState<boolean>(false);
   const [defaultRearmSeconds, setDefaultRearmSeconds] = useState<number>(300);
-  const [rearmPresetsSeconds, setRearmPresetsSeconds] = useState<number[]>([30, 300]);
+  const [rearmPresetsSeconds, setRearmPresetsSeconds] = useState<number[]>([30, 300, 900, 1800, 3600, 10800]);
+  const [rearmDropdownRule, setRearmDropdownRule] = useState<TriggerRule | null>(null);
   const [rearmIntervalSeconds, setRearmIntervalSeconds] = useState<number>(300);
   const [noteInput, setNoteInput] = useState<string>('');
 
@@ -366,11 +367,12 @@ export default function TriggersScreen({
     }
   };
 
-  const handleToggleAutoRearm = async (rule: TriggerRule) => {
+  const handleSelectAutoRearm = async (rule: TriggerRule, intervalSeconds: number | null) => {
+    setRearmDropdownRule(null);
     try {
       const updated = await updateTriggerRule(rule.id, {
-        autoRearm: !rule.autoRearm,
-        rearmIntervalSeconds: rule.rearmIntervalSeconds ?? defaultRearmSeconds,
+        autoRearm: intervalSeconds !== null,
+        rearmIntervalSeconds: intervalSeconds ?? rule.rearmIntervalSeconds ?? defaultRearmSeconds,
       });
       setTriggers((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     } catch (err: any) {
@@ -1190,6 +1192,7 @@ export default function TriggersScreen({
                     </TouchableOpacity>
 
                     <TouchableOpacity
+                      testID={`trigger-rearm-dropdown-${rule.id}`}
                       style={[
                         styles.actionChip,
                         {
@@ -1199,7 +1202,7 @@ export default function TriggersScreen({
                             : 'transparent',
                         },
                       ]}
-                      onPress={() => handleToggleAutoRearm(rule)}
+                      onPress={() => setRearmDropdownRule(rule)}
                     >
                       <Text
                         style={{
@@ -1209,8 +1212,8 @@ export default function TriggersScreen({
                         }}
                       >
                         {rule.autoRearm
-                          ? `🔄 Auto ${formatRearmIntervalLabel(rule.rearmIntervalSeconds ?? defaultRearmSeconds)}`
-                          : '🔄 Auto OFF'}
+                          ? `🔄 Auto ${formatRearmIntervalLabel(rule.rearmIntervalSeconds ?? defaultRearmSeconds)} ▾`
+                          : '🔄 Auto OFF ▾'}
                       </Text>
                     </TouchableOpacity>
 
@@ -1600,6 +1603,90 @@ export default function TriggersScreen({
             </View>
           </View>
         </View>
+      </Modal>
+
+      <Modal
+        visible={rearmDropdownRule !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRearmDropdownRule(null)}
+      >
+        <TouchableOpacity
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.55)',
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: 24,
+          }}
+          activeOpacity={1}
+          onPress={() => setRearmDropdownRule(null)}
+        >
+          <View
+            style={{
+              width: '100%',
+              maxWidth: 320,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: colors.cardBorder,
+              backgroundColor: colors.card,
+              padding: 14,
+              gap: 8,
+            }}
+            onStartShouldSetResponder={() => true}
+          >
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700', marginBottom: 4 }}>
+              🔄 Auto-rearm ({rearmDropdownRule?.symbol})
+            </Text>
+            {[null, ...rearmPresetsSeconds].map((sec) => {
+              const isSelected =
+                sec === null
+                  ? !rearmDropdownRule?.autoRearm
+                  : Boolean(
+                      rearmDropdownRule?.autoRearm &&
+                        (rearmDropdownRule?.rearmIntervalSeconds ?? defaultRearmSeconds) === sec
+                    );
+              return (
+                <TouchableOpacity
+                  key={sec === null ? 'off' : String(sec)}
+                  testID={`trigger-rearm-option-${sec === null ? 'off' : sec}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 10,
+                    paddingHorizontal: 12,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: isSelected ? '#3B82F6' : colors.cardBorder,
+                    backgroundColor: isSelected
+                      ? 'rgba(59, 130, 246, 0.14)'
+                      : 'transparent',
+                  }}
+                  onPress={() => {
+                    if (rearmDropdownRule) {
+                      handleSelectAutoRearm(rearmDropdownRule, sec);
+                    }
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={{
+                      color: isSelected ? '#3B82F6' : colors.text,
+                      fontSize: 13,
+                      fontWeight: isSelected ? '700' : '500',
+                    }}
+                  >
+                    {sec === null ? 'OFF (Manual)' : formatRearmIntervalLabel(sec)}
+                  </Text>
+                  {isSelected && (
+                    <Text style={{ color: '#3B82F6', fontSize: 13, fontWeight: '700' }}>✓</Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
       </Modal>
     </ScrollView>
   );
