@@ -16,6 +16,7 @@ import Svg, {
 } from 'react-native-svg';
 import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, MarketQuote, WatchlistHistoryResponse } from '../api/types';
+import { getPriceDecimals } from '../services/priceFormat';
 import { useTheme } from '../theme/ThemeContext';
 
 interface FavoritesComparisonChartProps {
@@ -416,7 +417,7 @@ export default function FavoritesComparisonChart({
                 <Text style={[styles.pillSymbol, { color: colors.text }]}>{sym}</Text>
               </View>
               <Text style={[styles.pillPrice, { color: colors.text }]}>
-                {currentPrice > 0 ? currentPrice.toFixed(2) : '-'}
+                {currentPrice > 0 ? currentPrice.toFixed(getPriceDecimals(sym)) : '-'}
               </Text>
               <Text
                 style={[

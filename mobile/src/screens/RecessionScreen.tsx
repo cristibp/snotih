@@ -7,12 +7,20 @@ import {
 } from 'react-native';
 import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import { useYieldCurve } from '../hooks/useYieldCurve';
+import { useCentralBankYields } from '../hooks/useCentralBankYields';
+import CentralBankYieldsCard from '../components/CentralBankYieldsCard';
 import { RecessionRegime, SteepeningType } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
 
 export default function RecessionScreen() {
   const { colors, isBlack } = useTheme();
   const { data, isLoading, isRefreshing, error, refresh, reload } = useYieldCurve(30);
+  const centralBanks = useCentralBankYields(9);
+
+  const handleRefreshAll = () => {
+    refresh();
+    centralBanks.refresh();
+  };
 
   const getScoreColor = (score: number) => {
     if (score >= 70) return '#DC2626'; // Rosu critic
@@ -111,8 +119,8 @@ export default function RecessionScreen() {
       contentContainerStyle={styles.scrollContent}
       refreshControl={
         <RefreshControl
-          refreshing={isRefreshing}
-          onRefresh={refresh}
+          refreshing={isRefreshing || centralBanks.isRefreshing}
+          onRefresh={handleRefreshAll}
           tintColor={colors.primary}
           colors={[colors.primary]}
         />
@@ -124,7 +132,7 @@ export default function RecessionScreen() {
           <Text style={[styles.headerTitle, { color: colors.text }]}>Recession Proximity</Text>
           <TouchableOpacity
             style={[styles.refreshPill, { backgroundColor: colors.segmentBackground, borderColor: colors.border }]}
-            onPress={refresh}
+            onPress={handleRefreshAll}
             activeOpacity={0.7}
           >
             <Text style={[styles.refreshPillText, { color: colors.primary }]}>🔄 Refresh FRED</Text>
@@ -397,6 +405,14 @@ export default function RecessionScreen() {
           </View>
         </View>
       ) : null}
+
+      {/* Central Bank Policy Yields & 9-Month Comparison Chart */}
+      <CentralBankYieldsCard
+        data={centralBanks.data}
+        isLoading={centralBanks.isLoading}
+        error={centralBanks.error}
+        onRetry={() => centralBanks.reload(true)}
+      />
 
       {/* Historical Series Table */}
       {data?.history && data.history.length > 0 ? (

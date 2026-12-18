@@ -22,6 +22,7 @@ import Svg, {
 } from 'react-native-svg';
 import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, FavoriteList, MarketQuote } from '../api/types';
+import { getPriceDecimals } from '../services/priceFormat';
 import {
   ALL_LISTS_ID,
   BloombergSortMode,
@@ -554,6 +555,8 @@ export default function FavoritesBloombergGrid({
     const isPositive = change >= 0;
     const accentColor = isPositive ? '#10B981' : '#EF4444';
     const currencySymbol = quote?.currency === 'EUR' ? '€' : quote?.currency === 'USD' ? '$' : '';
+    const priceDecimals = getPriceDecimals(symbol);
+    const rangeDecimals = priceDecimals === 3 ? 3 : 1;
 
     const sourceBadge = quote?.source === 'finnhub' ? 'F' : quote?.source === 'yahoo' ? 'Y' : 'C';
     const sourceBadgeColor = quote?.source === 'finnhub' ? '#3B82F6' : quote?.source === 'yahoo' ? '#8B5CF6' : '#6B7280';
@@ -868,12 +871,12 @@ export default function FavoritesBloombergGrid({
                 : {})}
             >
               <Text style={[styles.tilePrice, { color: colors.text }]}>
-                {`${currencySymbol}${price.toFixed(2)}`}
+                {`${currencySymbol}${price.toFixed(priceDecimals)}`}
               </Text>
             </TouchableOpacity>
           ) : (
             <Text style={[styles.tilePrice, { color: colors.text }]}>
-              {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
+              {price > 0 ? `${currencySymbol}${price.toFixed(priceDecimals)}` : '...'}
             </Text>
           )}
 
@@ -960,7 +963,7 @@ export default function FavoritesBloombergGrid({
 
                 {/* Crosshair, punct activ si tooltip pret la hover/scrubbing */}
                 {activeHoverPt && (() => {
-                  const priceLabel = `${currencySymbol}${activeHoverPt.close.toFixed(2)}`;
+                  const priceLabel = `${currencySymbol}${activeHoverPt.close.toFixed(priceDecimals)}`;
                   const tooltipW = Math.min(plotW - 4, Math.max(76, Math.max(priceLabel.length, hoverTimeStr.length) * 6.2 + 16));
                   const tooltipH = 26;
                   const preferLeft = activeHoverPt.x > padL + plotW * 0.55;
@@ -1051,10 +1054,10 @@ export default function FavoritesBloombergGrid({
           {candles.length >= 2 && !isLoadingCandles && !activeHoverPt && (
             <View style={styles.rangeLabelsRow}>
               <Text style={[styles.rangeLabelText, { color: colors.textMuted }]}>
-                L: {minVal.toFixed(1)}
+                L: {minVal.toFixed(rangeDecimals)}
               </Text>
               <Text style={[styles.rangeLabelText, { color: colors.textMuted }]}>
-                H: {maxVal.toFixed(1)}
+                H: {maxVal.toFixed(rangeDecimals)}
               </Text>
             </View>
           )}
@@ -1096,9 +1099,9 @@ export default function FavoritesBloombergGrid({
         <View style={[styles.tileFooter, { borderTopColor: colors.cardBorder }]}>
           <Text style={[styles.footerMetric, { color: colors.textMuted }]}>
             {dayLow > 0 && dayHigh > 0
-              ? `Zi: ${dayLow.toFixed(1)} - ${dayHigh.toFixed(1)}`
+              ? `Zi: ${dayLow.toFixed(rangeDecimals)} - ${dayHigh.toFixed(rangeDecimals)}`
               : quote?.previousClose
-                ? `Ref: ${quote.previousClose.toFixed(1)}`
+                ? `Ref: ${quote.previousClose.toFixed(rangeDecimals)}`
                 : ''}
           </Text>
 

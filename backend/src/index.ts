@@ -39,6 +39,7 @@ import {
 import { computeRonEurIntradayAverage, getBucharestDateTime } from './services/intradayService';
 import { fetchMoneyMarketData } from './services/moneyMarketService';
 import { formatRecessionDiscordSection, getYieldCurveStatus } from './services/macroService';
+import { getCentralBankYields } from './services/centralBankYieldsService';
 import { loadWatchlistSymbols } from './services/watchlistCsvLoader';
 import { getQuotesForSymbols, searchMarketSymbols } from './services/marketQuoteService';
 import { fetchWatchlistCandles } from './services/marketHistoryService';
@@ -1144,6 +1145,48 @@ app.post('/api/macro/yield-curve/refresh', async (req, res) => {
     console.error('Eroare la /api/macro/yield-curve/refresh:', err);
     return res.status(500).json({
       error: 'Eroare la actualizarea fortata a indicatorului de recesiune.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * GET /api/macro/central-banks/yields
+ * Returneaza ratele curente si istoricul pe ultimele N luni (implicit 9)
+ * pentru Fed, BCE si celelalte banci centrale majore (BoE, BoJ, SNB, BoC, RBA, BNR).
+ */
+app.get('/api/macro/central-banks/yields', async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === 'true';
+    const rawMonths = req.query.months ? parseInt(req.query.months as string, 10) : 9;
+    const months = Number.isFinite(rawMonths) && rawMonths > 0 ? Math.min(rawMonths, 36) : 9;
+
+    const data = await getCentralBankYields(forceRefresh, months);
+    return res.json(data);
+  } catch (err: any) {
+    console.error('Eroare la /api/macro/central-banks/yields:', err);
+    return res.status(500).json({
+      error: 'Eroare la preluarea randamentelor băncilor centrale.',
+      message: err?.message || String(err),
+    });
+  }
+});
+
+/**
+ * POST /api/macro/central-banks/yields/refresh
+ * Forteaza actualizarea ratelor bancilor centrale de la BIS.
+ */
+app.post('/api/macro/central-banks/yields/refresh', async (req, res) => {
+  try {
+    const rawMonths = req.body?.months ? parseInt(req.body.months, 10) : 9;
+    const months = Number.isFinite(rawMonths) && rawMonths > 0 ? Math.min(rawMonths, 36) : 9;
+
+    const data = await getCentralBankYields(true, months);
+    return res.json(data);
+  } catch (err: any) {
+    console.error('Eroare la /api/macro/central-banks/yields/refresh:', err);
+    return res.status(500).json({
+      error: 'Eroare la actualizarea forțată a ratelor băncilor centrale.',
       message: err?.message || String(err),
     });
   }

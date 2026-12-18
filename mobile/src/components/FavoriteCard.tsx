@@ -7,6 +7,7 @@ import {
 import { TouchableOpacity, View } from '../compat/layout';
 import Svg, { Path } from 'react-native-svg';
 import { CandlePoint, MarketQuote } from '../api/types';
+import { getPriceDecimals } from '../services/priceFormat';
 import { useTheme } from '../theme/ThemeContext';
 import CompositeScoreButton from './CompositeScoreButton';
 
@@ -147,7 +148,7 @@ export default function FavoriteCard({
                 style={[styles.priceText, { color: colors.text }]}
                 numberOfLines={1}
               >
-                {`${currencySymbol}${price.toFixed(2)}`}
+                {`${currencySymbol}${price.toFixed(getPriceDecimals(symbol))}`}
               </Text>
             </TouchableOpacity>
           ) : (
@@ -155,7 +156,7 @@ export default function FavoriteCard({
               style={[styles.priceText, { color: colors.text }]}
               numberOfLines={1}
             >
-              {price > 0 ? `${currencySymbol}${price.toFixed(2)}` : '...'}
+              {price > 0 ? `${currencySymbol}${price.toFixed(getPriceDecimals(symbol))}` : '...'}
             </Text>
           )}
           {onCalculateScore ? (

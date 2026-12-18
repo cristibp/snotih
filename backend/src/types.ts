@@ -616,5 +616,33 @@ export interface TriggerCheckSummary {
   triggers: TriggerRule[];
 }
 
+export type CentralBankCode = 'US' | 'XM' | 'GB' | 'JP' | 'CH' | 'CA' | 'AU' | 'RO';
+
+export interface CentralBankInfo {
+  code: CentralBankCode;
+  shortName: string;
+  name: string;
+  currency: string;
+  color: string;
+  currentRate: number;
+  lastDate: string;
+  change9mBps: number;
+}
+
+export interface CentralBankHistoryPoint {
+  date: string;
+  rates: Record<CentralBankCode, number>;
+}
+
+export interface CentralBankYieldsResponse {
+  banks: CentralBankInfo[];
+  history: CentralBankHistoryPoint[];
+  months: number;
+  lastUpdated: string;
+  cached: boolean;
+  warning?: string;
+}
+
+
 
 

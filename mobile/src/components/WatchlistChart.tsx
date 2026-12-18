@@ -21,6 +21,7 @@ import Svg, {
 import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, MarketEvent, MarketQuote, WatchlistVolumeSummary } from '../api/types';
 import { computeChartMeasurement } from '../services/chartMeasure';
+import { getPriceDecimals } from '../services/priceFormat';
 import { useTheme } from '../theme/ThemeContext';
 import ClockBatteryBadges from './ClockBatteryBadges';
 import CompositeScoreButton from './CompositeScoreButton';
@@ -571,12 +572,12 @@ export default function WatchlistChart({
                   : {})}
               >
                 <Text style={[styles.priceLarge, { color: colors.text }]}>
-                  {`${currencySymbol}${displayPrice.toFixed(2)}`}
+                  {`${currencySymbol}${displayPrice.toFixed(getPriceDecimals(symbol))}`}
                 </Text>
               </TouchableOpacity>
             ) : (
               <Text style={[styles.priceLarge, { color: colors.text }]}>
-                {displayPrice > 0 ? `${currencySymbol}${displayPrice.toFixed(2)}` : '...'}
+                {displayPrice > 0 ? `${currencySymbol}${displayPrice.toFixed(getPriceDecimals(symbol))}` : '...'}
               </Text>
             )}
             <View
@@ -596,7 +597,7 @@ export default function WatchlistChart({
                 ]}
               >
                 {isPositive ? '+' : ''}
-                {displayChange.toFixed(2)} ({isPositive ? '+' : ''}
+                {displayChange.toFixed(getPriceDecimals(symbol))} ({isPositive ? '+' : ''}
                 {displayChangePercent.toFixed(2)}%)
               </Text>
             </View>
@@ -611,7 +612,7 @@ export default function WatchlistChart({
 
             {activePoint && (
               <Text style={[styles.activeDetailsText, { color: colors.textMuted }]}>
-                O: {activePoint.candle.open.toFixed(2)} | H: {activePoint.candle.high.toFixed(2)} | L: {activePoint.candle.low.toFixed(2)}
+                O: {activePoint.candle.open.toFixed(getPriceDecimals(symbol))} | H: {activePoint.candle.high.toFixed(getPriceDecimals(symbol))} | L: {activePoint.candle.low.toFixed(getPriceDecimals(symbol))}
               </Text>
             )}
           </View>
@@ -897,7 +898,7 @@ export default function WatchlistChart({
                   textAnchor="end"
                   fontWeight="600"
                 >
-                  {tick.val.toFixed(2)}
+                  {tick.val.toFixed(getPriceDecimals(symbol))}
                 </SvgText>
               </G>
             ))}
@@ -923,7 +924,7 @@ export default function WatchlistChart({
                   textAnchor="end"
                   fontWeight="600"
                 >
-                  Ref: {quote?.previousClose?.toFixed(2)}
+                  Ref: {quote?.previousClose?.toFixed(getPriceDecimals(symbol))}
                 </SvgText>
               </G>
             )}
@@ -1232,7 +1233,7 @@ export default function WatchlistChart({
                     fontWeight="800"
                     textAnchor="middle"
                   >
-                    Preț: {currencySymbol}{activePoint.candle.close.toFixed(2)}
+                    Preț: {currencySymbol}{activePoint.candle.close.toFixed(getPriceDecimals(symbol))}
                   </SvgText>
 
                   {/* Text Timp in Tooltip */}
@@ -1417,7 +1418,7 @@ export default function WatchlistChart({
                     fontWeight="600"
                     textAnchor="middle"
                   >
-                    {currencySymbol}{activeMeasurement.startPrice.toFixed(2)} → {currencySymbol}{activeMeasurement.endPrice.toFixed(2)}
+                    {currencySymbol}{activeMeasurement.startPrice.toFixed(getPriceDecimals(symbol))} → {currencySymbol}{activeMeasurement.endPrice.toFixed(getPriceDecimals(symbol))}
                   </SvgText>
                 </G>
               );
@@ -1440,7 +1441,7 @@ export default function WatchlistChart({
           >
             <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Minim Zi</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
-              {quote?.low ? quote.low.toFixed(2) : minVal.toFixed(2)}
+              {quote?.low ? quote.low.toFixed(getPriceDecimals(symbol)) : minVal.toFixed(getPriceDecimals(symbol))}
             </Text>
           </View>
 
@@ -1455,7 +1456,7 @@ export default function WatchlistChart({
           >
             <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Maxim Zi</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
-              {quote?.high ? quote.high.toFixed(2) : maxVal.toFixed(2)}
+              {quote?.high ? quote.high.toFixed(getPriceDecimals(symbol)) : maxVal.toFixed(getPriceDecimals(symbol))}
             </Text>
           </View>
 
@@ -1470,7 +1471,7 @@ export default function WatchlistChart({
           >
             <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Deschidere</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
-              {quote?.open ? quote.open.toFixed(2) : '-'}
+              {quote?.open ? quote.open.toFixed(getPriceDecimals(symbol)) : '-'}
             </Text>
           </View>
 
@@ -1485,7 +1486,7 @@ export default function WatchlistChart({
           >
             <Text style={[styles.metricLabel, { color: isBlack ? '#CBD5E1' : '#334155' }]}>Închidere Prec.</Text>
             <Text style={[styles.metricValue, { color: isBlack ? '#F8FAFC' : '#0F172A' }]}>
-              {quote?.previousClose ? quote.previousClose.toFixed(2) : '-'}
+              {quote?.previousClose ? quote.previousClose.toFixed(getPriceDecimals(symbol)) : '-'}
             </Text>
           </View>
         </View>
