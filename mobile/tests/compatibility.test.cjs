@@ -30,6 +30,7 @@ const {
   computeChartMeasurement,
   formatMeasureDuration,
 } = load('src/services/chartMeasure.ts');
+const { computePeriodChange } = load('src/services/periodChange.ts');
 const {
   ALL_LISTS_ID,
   PINNED_LIST_ID,
@@ -358,4 +359,62 @@ test('Chart measure tool computes delta Y, percentage change, and time/interval 
   assert.equal(down.deltaY, -15);
   assert.equal(down.deltaYLabel, '-$15.00');
   assert.equal(down.barsCount, 2);
+});
+
+test('computePeriodChange correlates absolute and percentage change across timeframes and hover', () => {
+  const quote = { price: 120, change: -2, changePercent: -1.64 };
+  const candles = [
+    { timestamp: 1, open: 100, high: 101, low: 99, close: 100, volume: 10 },
+    { timestamp: 2, open: 105, high: 112, low: 104, close: 110, volume: 10 },
+    { timestamp: 3, open: 110, high: 121, low: 109, close: 120, volume: 10 },
+  ];
+
+  // 1D without hover uses daily quote delta
+  const res1D = computePeriodChange({ periodLabel: '1D', candles, quote });
+  assert.equal(res1D.change, -2);
+  assert.equal(res1D.changePercent, -1.64);
+  assert.equal(res1D.isPeriodDerived, false);
+
+  // Multi-day period (1M) computes start-of-period to end-of-period delta
+  const res1M = computePeriodChange({ periodLabel: '1M', candles, quote });
+  assert.equal(res1M.change, 20);
+  assert.equal(res1M.changePercent, 20);
+  assert.equal(res1M.isPeriodDerived, true);
+
+  // Hovering a point computes delta from start of period to hovered price
+  const resHover = computePeriodChange({ periodLabel: '1M', candles, quote, hoverPrice: 110 });
+  assert.equal(resHover.change, 10);
+  assert.equal(resHover.changePercent, 10);
+  assert.equal(resHover.isPeriodDerived, true);
+
+  // Period-aware gainers/losers sort correlates with multi-day period change
+  const quotes = {
+    AAPL: { price: 120, change: -2, changePercent: -1.64 },
+    MSFT: { price: 90, change: 5, changePercent: 5.88 },
+  };
+  const candlesBySymbol = {
+    AAPL: candles, // +20% over 1M
+    MSFT: [
+      { timestamp: 1, open: 100, high: 100, low: 99, close: 100, volume: 10 },
+      { timestamp: 2, open: 95, high: 95, low: 89, close: 90, volume: 10 },
+    ], // -10% over 1M
+  };
+  assert.deepEqual(
+    Array.from(
+      sortBloombergFavorites(['AAPL', 'MSFT'], [], quotes, 'gainers', {
+        periodLabel: '1M',
+        candlesBySymbol,
+      })
+    ),
+    ['AAPL', 'MSFT']
+  );
+  assert.deepEqual(
+    Array.from(
+      sortBloombergFavorites(['AAPL', 'MSFT'], [], quotes, 'gainers', {
+        periodLabel: '1D',
+        candlesBySymbol,
+      })
+    ),
+    ['MSFT', 'AAPL']
+  );
 });

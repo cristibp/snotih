@@ -21,7 +21,9 @@ import Svg, {
 import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, MarketEvent, MarketQuote, WatchlistVolumeSummary } from '../api/types';
 import { computeChartMeasurement } from '../services/chartMeasure';
+import { computePeriodChange } from '../services/periodChange';
 import { getPriceDecimals } from '../services/priceFormat';
+import { useDevice } from '../context/DeviceContext';
 import { useTheme } from '../theme/ThemeContext';
 import ClockBatteryBadges from './ClockBatteryBadges';
 import CompositeScoreButton from './CompositeScoreButton';
@@ -71,6 +73,7 @@ export default function WatchlistChart({
   calculatingScoreSymbol,
 }: WatchlistChartProps) {
   const { colors, isBlack } = useTheme();
+  const { isMobile } = useDevice();
   const [selectedTf, setSelectedTf] = useState<string>('1D');
   const [candles, setCandles] = useState<CandlePoint[]>([]);
   const [volumeSummary, setVolumeSummary] = useState<WatchlistVolumeSummary | null>(null);
@@ -195,6 +198,17 @@ export default function WatchlistChart({
     return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${timeStr}`;
   };
 
+  const hasIntradayCandles = useMemo(() => {
+    if (candles.length < 2) return false;
+    for (let i = 1; i < candles.length; i++) {
+      const diff = Math.abs(candles[i].timestamp - candles[i - 1].timestamp);
+      if (diff > 0 && diff < 20 * 60 * 60 * 1000) {
+        return true;
+      }
+    }
+    return false;
+  }, [candles]);
+
   const formatTooltipTime = (timestamp: number, tf: string): string => {
     const d = new Date(timestamp);
     const months = ['Ian', 'Feb', 'Mar', 'Apr', 'Mai', 'Iun', 'Iul', 'Aug', 'Sep', 'Oct', 'Noi', 'Dec'];
@@ -204,6 +218,9 @@ export default function WatchlistChart({
     }
     if (tf === '5D') {
       return `${d.getDate()} ${months[d.getMonth()]}, ${timeStr}`;
+    }
+    if (hasIntradayCandles) {
+      return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${timeStr}`;
     }
     return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
   };
@@ -408,21 +425,21 @@ export default function WatchlistChart({
     ? volumeCandle.volume : null;
 
   // Calcul pret si variatii curente sau la atingere
-  const firstCandleClose = candles.length > 0 ? candles[0].close : 0;
   const displayPrice = activePoint
     ? activePoint.candle.close
     : quote?.price ?? (candles.length > 0 ? candles[candles.length - 1].close : 0);
 
-  const displayChange = activePoint && firstCandleClose > 0
-    ? activePoint.candle.close - firstCandleClose
-    : quote?.change ?? 0;
-
-  const displayChangePercent = activePoint && firstCandleClose > 0
-    ? ((activePoint.candle.close - firstCandleClose) / firstCandleClose) * 100
-    : quote?.changePercent ?? 0;
+  const { change: displayChange, changePercent: displayChangePercent } = computePeriodChange({
+    periodLabel: selectedTf,
+    candles,
+    quote,
+    hoverPrice: activePoint?.candle.close,
+  });
 
   const isPositive = displayChange >= 0;
-  const accentColor = isUpTrend ? '#10B981' : '#EF4444';
+  const accentColor = (selectedTf !== '1D' || activePoint)
+    ? (isPositive ? '#10B981' : '#EF4444')
+    : (isUpTrend ? '#10B981' : '#EF4444');
   const currencySymbol = quote?.currency === 'EUR' ? '€' : quote?.currency === 'USD' ? '$' : '';
 
   const activeMeasurement = useMemo(() => {
@@ -537,13 +554,13 @@ export default function WatchlistChart({
                 {quote.name}
               </Text>
             )}
-            {activePoint ? (
+            {activePoint && !isMobile ? (
               <View style={[styles.activeTimeBadge, { backgroundColor: isBlack ? '#1E293B' : '#EFF6FF' }]}>
                 <Text style={[styles.activeTimeText, { color: '#3B82F6' }]}>
                   🕒 {formatFullTime(activePoint.candle.timestamp)}
                 </Text>
               </View>
-            ) : quote?.timestamp ? (
+            ) : !activePoint && quote?.timestamp ? (
               <Text style={[styles.nameSubtitle, { color: colors.textMuted }]}>
                 • {new Date(quote.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </Text>
@@ -1141,7 +1158,12 @@ export default function WatchlistChart({
 
             {/* Punct activ, crosshairs si tooltip la mouse over / scrubbing */}
             {activePoint && (() => {
-              const tooltipWidth = 132;
+              const priceText = `Preț: ${currencySymbol}${activePoint.candle.close.toFixed(getPriceDecimals(symbol))}`;
+              const timeText = `🕒 ${formatTooltipTime(activePoint.candle.timestamp, selectedTf)}`;
+              const tooltipWidth = Math.min(
+                plotWidth - 4,
+                Math.max(132, Math.max(priceText.length * 7.2, timeText.length * 6.2) + 20)
+              );
               const tooltipHeight = 46;
               let tooltipX = activePoint.x - tooltipWidth / 2;
               if (tooltipX < paddingLeft + 2) {
@@ -1233,7 +1255,7 @@ export default function WatchlistChart({
                     fontWeight="800"
                     textAnchor="middle"
                   >
-                    Preț: {currencySymbol}{activePoint.candle.close.toFixed(getPriceDecimals(symbol))}
+                    {priceText}
                   </SvgText>
 
                   {/* Text Timp in Tooltip */}
@@ -1245,7 +1267,7 @@ export default function WatchlistChart({
                     fontWeight="600"
                     textAnchor="middle"
                   >
-                    🕒 {formatTooltipTime(activePoint.candle.timestamp, selectedTf)}
+                    {timeText}
                   </SvgText>
                 </G>
               );

@@ -37,6 +37,7 @@ import {
 } from '../services/bloombergSort';
 import { get52WeekSummary, getPeriodRangeSummary } from '../services/bloomberg52Week';
 import { getRsi14Summary } from '../services/bloombergRsi';
+import { computePeriodChange } from '../services/periodChange';
 import { useTheme } from '../theme/ThemeContext';
 import { useDevice } from '../context/DeviceContext';
 import { useCompositeScoreDialog } from '../hooks/useCompositeScoreDialog';
@@ -543,14 +544,12 @@ export default function FavoritesBloombergGrid({
     const hover = hoverData[symbol];
     const price = hover ? hover.price : quote?.price ?? (candles.length > 0 ? candles[candles.length - 1].close : 0);
 
-    const firstPrice = candles.length > 0 ? candles[0].close : 0;
-    const change = hover && firstPrice > 0
-      ? hover.price - firstPrice
-      : quote?.change ?? 0;
-
-    const changePercent = hover && firstPrice > 0
-      ? ((hover.price - firstPrice) / firstPrice) * 100
-      : quote?.changePercent ?? 0;
+    const { change, changePercent } = computePeriodChange({
+      periodLabel: selectedTf,
+      candles,
+      quote,
+      hoverPrice: hover?.price,
+    });
 
     const isPositive = change >= 0;
     const accentColor = isPositive ? '#10B981' : '#EF4444';
@@ -892,7 +891,8 @@ export default function FavoritesBloombergGrid({
           >
             <Text style={[styles.changeText, { color: accentColor }]}>
               {isPositive ? '+' : ''}
-              {changePercent.toFixed(2)}%
+              {change.toFixed(priceDecimals)} ({isPositive ? '+' : ''}
+              {changePercent.toFixed(2)}%)
             </Text>
           </View>
         </View>
@@ -1183,10 +1183,10 @@ export default function FavoritesBloombergGrid({
               pinnedCount={allPinnedCount}
               isSaving={listsSaving}
               onSwitchList={onSwitchList}
-              onCreateList={onCreateList || (async () => {})}
-              onDeleteList={onDeleteList || (async () => {})}
-              onUpdateList={onUpdateList || (async () => {})}
-              onSetDefault={onSetDefaultList || (async () => {})}
+              onCreateList={onCreateList || (async () => { })}
+              onDeleteList={onDeleteList || (async () => { })}
+              onUpdateList={onUpdateList || (async () => { })}
+              onSetDefault={onSetDefaultList || (async () => { })}
             />
           )}
 
@@ -1928,6 +1928,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 4,
     marginTop: 1,
     marginBottom: 3,
   },

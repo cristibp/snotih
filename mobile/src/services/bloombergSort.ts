@@ -1,5 +1,6 @@
 import { CandlePoint, FavoriteList, MarketQuote } from '../api/types';
 import { get52WeekSummary, getPeriodRangeSummary } from './bloomberg52Week';
+import { computePeriodChange } from './periodChange';
 
 export type BloombergSortMode = 'neutral' | 'gainers' | 'losers' | 'near52Low' | 'rsi';
 
@@ -214,10 +215,21 @@ export function toggleEffectivePin(
   return next;
 }
 
-function getQuoteChangePercent(quote?: MarketQuote): number | null {
+function getQuoteChangePercent(
+  quote?: MarketQuote,
+  periodLabel?: string,
+  candles?: CandlePoint[]
+): number | null {
+  if (!quote || quote.error) {
+    return null;
+  }
+  if (periodLabel && periodLabel !== '1D' && candles && candles.length >= 2) {
+    const result = computePeriodChange({ periodLabel, candles, quote });
+    if (Number.isFinite(result.changePercent)) {
+      return result.changePercent;
+    }
+  }
   if (
-    !quote ||
-    quote.error ||
     typeof quote.changePercent !== 'number' ||
     !Number.isFinite(quote.changePercent)
   ) {
@@ -296,7 +308,11 @@ export function sortBloombergFavorites(
     if (sortMode === 'rsi') {
       return getQuoteRsi14(quotes[symbol]);
     }
-    return getQuoteChangePercent(quotes[symbol]);
+    return getQuoteChangePercent(
+      quotes[symbol],
+      periodContext?.periodLabel,
+      periodContext?.candlesBySymbol?.[symbol]
+    );
   };
   const direction = sortMode === 'gainers' ? -1 : 1;
 
