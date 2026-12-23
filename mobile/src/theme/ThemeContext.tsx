@@ -63,6 +63,14 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isBlack = theme === 'black';
   const colors = isBlack ? blackColors : lightColors;
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.backgroundColor = colors.background;
+    if (document.body) {
+      document.body.style.backgroundColor = colors.nav;
+    }
+  }, [colors.background, colors.nav]);
+
   return (
     <ThemeContext.Provider value={{ theme, isBlack, colors, toggleTheme, setTheme }}>
       {children}
