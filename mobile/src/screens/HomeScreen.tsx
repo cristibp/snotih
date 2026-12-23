@@ -192,7 +192,7 @@ export default function HomeScreen() {
       const diff = ((currentVal - avgVal) / avgVal) * 100;
       const sign = diff >= 0 ? '+' : '';
       const word = diff >= 0 ? 'apreciat' : 'depreciat';
-      avgStr = `Medie: ${sign}${diff.toFixed(2)}% (${word})`;
+      avgStr = `Medie (${avgVal.toFixed(4)}): ${sign}${diff.toFixed(2)}% (${word})`;
       avgColor = diff >= 0 ? colors.success : colors.danger;
     }
 
@@ -202,7 +202,7 @@ export default function HomeScreen() {
       const diff = ((currentVal - medianVal) / medianVal) * 100;
       const sign = diff >= 0 ? '+' : '';
       const word = diff >= 0 ? 'apreciat' : 'depreciat';
-      medianStr = `Mediană: ${sign}${diff.toFixed(2)}% (${word})`;
+      medianStr = `Mediană (${medianVal.toFixed(4)}): ${sign}${diff.toFixed(2)}% (${word})`;
       medianColor = diff >= 0 ? colors.success : colors.danger;
     }
 

@@ -168,7 +168,7 @@ export default function RateChart({
           let tooltipComponent = null;
           if (activeIndex !== null && activeCoordsRef.current && activeIndex < history.length) {
             const { x, y } = activeCoordsRef.current;
-            const boxWidth = 175;
+            const boxWidth = 220;
             const boxHeight = 108;
 
             // Calculate X position to stay within the chart boundary
@@ -204,7 +204,7 @@ export default function RateChart({
               const diff = ((currentVal - average) / average) * 100;
               const sign = diff >= 0 ? '+' : '';
               const word = diff >= 0 ? 'aprec.' : 'deprec.';
-              changeAvgStr = `Medie: ${sign}${diff.toFixed(2)}% (${word})`;
+              changeAvgStr = `Medie (${average.toFixed(4)}): ${sign}${diff.toFixed(2)}% (${word})`;
               changeAvgColor = diff >= 0 ? '#10B981' : '#EF4444';
             }
 
@@ -214,7 +214,7 @@ export default function RateChart({
               const diff = ((currentVal - median) / median) * 100;
               const sign = diff >= 0 ? '+' : '';
               const word = diff >= 0 ? 'aprec.' : 'deprec.';
-              changeMedStr = `Mediană: ${sign}${diff.toFixed(2)}% (${word})`;
+              changeMedStr = `Mediană (${median.toFixed(4)}): ${sign}${diff.toFixed(2)}% (${word})`;
               changeMedColor = diff >= 0 ? '#10B981' : '#EF4444';
             }
 
