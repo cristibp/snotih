@@ -24,6 +24,7 @@ import {
 import FavoriteCard from '../components/FavoriteCard';
 import FavoriteListPicker from '../components/FavoriteListPicker';
 import FavoritesBloombergGrid from '../components/FavoritesBloombergGrid';
+import FavoritesCompactGrid from '../components/FavoritesCompactGrid';
 import FavoritesComparisonChart from '../components/FavoritesComparisonChart';
 import FavoritesSetupModal from '../components/FavoritesSetupModal';
 import CompositeScoreModal from '../components/CompositeScoreModal';
@@ -46,7 +47,7 @@ interface WatchlistScreenProps {
   onOpenTriggersTab?: (symbol?: string, price?: number) => void;
 }
 
-type ViewMode = 'detail' | 'grid' | 'compare';
+type ViewMode = 'detail' | 'grid' | 'compact' | 'compare';
 type MobileSubMode = 'chart' | 'cards';
 
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
@@ -426,40 +427,42 @@ export default function WatchlistScreen({
         {!isKiosk && (
           <View style={[styles.mobileControlBar, isCompactHeight && styles.mobileControlBarCompact]}>
             <View style={styles.mobileViewTabs}>
-              {(['detail', 'grid', 'compare'] as ViewMode[]).map((mode) => {
-                const active = viewMode === mode;
-                const label = isCompactMobileBar
-                  ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comp.'
-                  : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comparativ';
-                return (
-                  <TouchableOpacity
-                    key={mode}
-                    style={[
-                      styles.mobileViewTab,
-                      isCompactMobileBar && styles.mobileViewTabNarrow,
-                      active && [styles.viewModeTabActive, { backgroundColor: isBlack ? '#334155' : '#FFFFFF' }],
-                    ]}
-                    onPress={() => setViewMode(mode)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comparativ'}
-                  >
-                    <Text
+                {
+                  (['detail', 'grid', 'compact', 'compare'] as ViewMode[]).map((mode) => {
+                    const active = viewMode === mode;
+                    const label = isCompactMobileBar
+                  ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Mini' : 'Comp.'
+                  : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Compact' : 'Comparativ';
+                  const fullLabel = mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Compact' : 'Comparativ';
+                  return (
+                    <TouchableOpacity
+                      key={mode}
                       style={[
-                        styles.mobileViewTabText,
-                        isCompactMobileBar && styles.mobileViewTabTextNarrow,
-                        {
-                          color: active ? colors.text : colors.textMuted,
-                          fontWeight: active ? '700' : '500',
-                        },
+                        styles.mobileViewTab,
+                        isCompactMobileBar && styles.mobileViewTabNarrow,
+                        active && [styles.viewModeTabActive, { backgroundColor: isBlack ? '#334155' : '#FFFFFF' }],
                       ]}
-                      numberOfLines={1}
+                      onPress={() => setViewMode(mode)}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={fullLabel}
                     >
-                      {label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+                      <Text
+                        style={[
+                          styles.mobileViewTabText,
+                          isCompactMobileBar && styles.mobileViewTabTextNarrow,
+                          {
+                            color: active ? colors.text : colors.textMuted,
+                            fontWeight: active ? '700' : '500',
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
             </View>
 
             <View style={[styles.mobileRightActions, isCompactMobileBar && styles.mobileRightActionsNarrow]}>
@@ -667,6 +670,42 @@ export default function WatchlistScreen({
               }}
               isKiosk={isKiosk}
               onToggleKiosk={handleToggleKiosk}
+            />
+          ) : viewMode === 'compact' ? (
+            <FavoritesCompactGrid
+              favorites={favorites}
+              quotes={quotes}
+              listId={effectiveListKey}
+              onOpenAddModal={(q) => openSetupModal(q || '')}
+              allLists={allLists}
+              activeListId={activeListId}
+              defaultListId={defaultListId}
+              allPinnedCount={allPinnedSymbols.length}
+              listsSaving={listsSaving}
+              onSwitchList={switchList}
+              onCreateList={createList}
+              onDeleteList={deleteListById}
+              onUpdateList={updateListMeta}
+              onSetDefaultList={setDefault}
+              onSelectSymbol={(sym) => {
+                setSelectedSymbol(sym);
+                setViewMode('detail');
+                setMobileSubMode('chart');
+              }}
+              isSidebarCollapsed={true}
+              onToggleSidebar={() => {
+                setViewMode('detail');
+                setMobileSubMode('cards');
+              }}
+              isKiosk={isKiosk}
+              onToggleKiosk={handleToggleKiosk}
+              countdown={countdown}
+              isRefreshing={isRefreshing}
+              onManualRefresh={manualRefresh}
+              sortMode={sortMode}
+              onCycleSortMode={cycleSortMode}
+              pinnedByList={pinnedByList}
+              onPricePress={handleOpenPriceTrigger}
             />
           ) : viewMode === 'grid' ? (
             <FavoritesBloombergGrid
@@ -991,6 +1030,23 @@ export default function WatchlistScreen({
                 <TouchableOpacity
                   style={[
                     styles.setupIconBtn,
+                    viewMode === 'compact' && { backgroundColor: isBlack ? '#334155' : '#E2E8F0', borderColor: '#3B82F6' },
+                    {
+                      backgroundColor: isBlack ? '#1E293B' : colors.card,
+                      borderColor: colors.cardBorder,
+                    },
+                  ]}
+                  onPress={() => setViewMode(viewMode === 'compact' ? 'detail' : 'compact')}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Comuta afisare compacta favorite"
+                >
+                  <Text style={styles.setupIconText}>≡</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.setupIconBtn,
                     viewMode === 'compare' && { backgroundColor: isBlack ? '#334155' : '#E2E8F0', borderColor: '#3B82F6' },
                     {
                       backgroundColor: isBlack ? '#1E293B' : colors.card,
@@ -1182,31 +1238,31 @@ export default function WatchlistScreen({
                   <Text style={[styles.restoreSidebarText, { color: colors.text }]}>☰</Text>
                 </TouchableOpacity>
               )}
-              {(['detail', 'grid', 'compare'] as ViewMode[]).map((mode) => (
-                <TouchableOpacity
-                  key={mode}
-                  style={[
-                    styles.viewModeTab,
-                    viewMode === mode && [
-                      styles.viewModeTabActive,
-                      { backgroundColor: isBlack ? '#334155' : '#FFFFFF' },
-                    ],
-                  ]}
-                  onPress={() => setViewMode(mode)}
-                >
-                  <Text
+                {(['detail', 'grid', 'compact', 'compare'] as ViewMode[]).map((mode) => (
+                  <TouchableOpacity
+                    key={mode}
                     style={[
-                      styles.viewModeTabText,
-                      {
-                        color: viewMode === mode ? colors.text : colors.textMuted,
-                        fontWeight: viewMode === mode ? '700' : '500',
-                      },
+                      styles.viewModeTab,
+                      viewMode === mode && [
+                        styles.viewModeTabActive,
+                        { backgroundColor: isBlack ? '#334155' : '#FFFFFF' },
+                      ],
                     ]}
+                    onPress={() => setViewMode(mode)}
                   >
-                    {mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : 'Comparativ'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+                    <Text
+                      style={[
+                        styles.viewModeTabText,
+                        {
+                          color: viewMode === mode ? colors.text : colors.textMuted,
+                          fontWeight: viewMode === mode ? '700' : '500',
+                        },
+                      ]}
+                    >
+                      {mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Compact' : 'Comparativ'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
             </View>
 
             <View style={styles.rightHeaderControls}>
@@ -1256,6 +1312,38 @@ export default function WatchlistScreen({
               }}
               isKiosk={isKiosk}
               onToggleKiosk={handleToggleKiosk}
+            />
+          ) : viewMode === 'compact' ? (
+            <FavoritesCompactGrid
+              favorites={favorites}
+              quotes={quotes}
+              listId={effectiveListKey}
+              onOpenAddModal={(q) => openSetupModal(q || '')}
+              allLists={allLists}
+              activeListId={activeListId}
+              defaultListId={defaultListId}
+              allPinnedCount={allPinnedSymbols.length}
+              listsSaving={listsSaving}
+              onSwitchList={switchList}
+              onCreateList={createList}
+              onDeleteList={deleteListById}
+              onUpdateList={updateListMeta}
+              onSetDefaultList={setDefault}
+              onSelectSymbol={(sym) => {
+                setSelectedSymbol(sym);
+                setViewMode('detail');
+              }}
+              isSidebarCollapsed={isSidebarCollapsed}
+              onToggleSidebar={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+              isKiosk={isKiosk}
+              onToggleKiosk={handleToggleKiosk}
+              countdown={countdown}
+              isRefreshing={isRefreshing}
+              onManualRefresh={manualRefresh}
+              sortMode={sortMode}
+              onCycleSortMode={cycleSortMode}
+              pinnedByList={pinnedByList}
+              onPricePress={handleOpenPriceTrigger}
             />
           ) : viewMode === 'grid' ? (
             <FavoritesBloombergGrid
