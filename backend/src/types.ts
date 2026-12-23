@@ -640,6 +640,7 @@ export interface CentralBankYieldsResponse {
   banks: CentralBankInfo[];
   history: CentralBankHistoryPoint[];
   months: number;
+  source?: 'BIS' | 'FRED';
   avgInflation12m?: number;
   inflationLastPeriod?: string;
   lastUpdated: string;

@@ -4,6 +4,8 @@ const {
   parseCsvLine,
   parseBisPolicyRatesCsv,
   parseBisInflationCsv,
+  parseFredCsv,
+  computeYoYInflationFromIndex,
   buildCentralBankYieldsResponse,
 } = require('../dist/services/centralBankYieldsService');
 
@@ -135,4 +137,34 @@ test('buildCentralBankYieldsResponse forward-fills holidays, filters 12 months, 
   // Media generala (2.5 + 2.2) / 2 = 2.35
   assert.equal(res.avgInflation12m, 2.35);
   assert.equal(res.inflationLastPeriod, '2026-10');
+  assert.equal(res.source, 'BIS');
+});
+
+test('parseFredCsv parses observation_date,VALUE and skips missing points', () => {
+  const csv = [
+    'observation_date,DFEDTARU',
+    '2026-12-20,4.25',
+    '2026-12-21,.',
+    '2026-12-22,4.25',
+    '2026-12-23,NaN',
+  ].join('\n');
+
+  const parsed = parseFredCsv(csv);
+  assert.equal(parsed.size, 2);
+  assert.equal(parsed.get('2026-12-20'), 4.25);
+  assert.equal(parsed.get('2026-12-22'), 4.25);
+});
+
+test('computeYoYInflationFromIndex computes monthly YoY percentage change', () => {
+  const indexMap = new Map([
+    ['2025-10-01', 100],
+    ['2025-11-01', 100],
+    ['2026-10-01', 102.5],
+    ['2026-11-01', 103.0],
+  ]);
+
+  const yoy = computeYoYInflationFromIndex(indexMap);
+  assert.equal(yoy.size, 2);
+  assert.equal(yoy.get('2026-10'), 2.5);
+  assert.equal(yoy.get('2026-11'), 3.0);
 });

@@ -32,6 +32,23 @@ export const CENTRAL_BANK_DEFINITIONS: CentralBankDefinition[] = [
   { code: 'RO', shortName: 'BNR', name: 'Banca Națională a României', currency: 'RON', color: '#EF4444' },
 ];
 
+export const FRED_POLICY_RATE_SERIES: Partial<Record<CentralBankCode, string>> = {
+  US: 'DFEDTARU',
+  XM: 'ECBDFR',
+  GB: 'IRSTCI01GBM156N',
+  JP: 'IRSTCI01JPM156N',
+  CH: 'IRSTCI01CHM156N',
+  CA: 'IRSTCI01CAM156N',
+  AU: 'IRSTCI01AUM156N',
+};
+
+export const FRED_CPI_INDEX_SERIES: Partial<Record<CentralBankCode, string>> = {
+  US: 'CPIAUCSL',
+  XM: 'CP0000EZ19M086NEST',
+  CH: 'CP0000CHM086NEST',
+  RO: 'CP0000ROM086NEST',
+};
+
 let inMemoryCache: {
   data: CentralBankYieldsResponse;
   timestamp: number;
@@ -216,13 +233,64 @@ function computeInflation12mStats(
 }
 
 /**
+ * Parseaza un CSV standard FRED (observation_date,VALUE).
+ */
+export function parseFredCsv(csvContent: string): Map<string, number> {
+  const series = new Map<string, number>();
+  const lines = csvContent.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    return series;
+  }
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCsvLine(lines[i]);
+    if (cols.length < 2) continue;
+    const date = cols[0].trim();
+    const valStr = cols[1].trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !valStr || valStr === '.') continue;
+    const val = Number(valStr);
+    if (!Number.isFinite(val)) continue;
+    series.set(date, val);
+  }
+
+  return series;
+}
+
+/**
+ * Transforma o serie lunara de indice CPI intr-o serie de inflatie anuala YoY (%).
+ */
+export function computeYoYInflationFromIndex(indexMap: Map<string, number>): Map<string, number> {
+  const byMonth = new Map<string, number>();
+  for (const [date, val] of indexMap.entries()) {
+    if (Number.isFinite(val) && val > 0) {
+      byMonth.set(date.slice(0, 7), val);
+    }
+  }
+
+  const yoy = new Map<string, number>();
+  const sortedMonths = Array.from(byMonth.keys()).sort();
+  for (const month of sortedMonths) {
+    const year = parseInt(month.slice(0, 4), 10);
+    const prevYearMonth = `${year - 1}${month.slice(4, 7)}`;
+    const curVal = byMonth.get(month);
+    const prevVal = byMonth.get(prevYearMonth);
+    if (curVal !== undefined && prevVal !== undefined && prevVal > 0) {
+      yoy.set(month, Math.round(((curVal / prevVal) - 1) * 10000) / 100);
+    }
+  }
+
+  return yoy;
+}
+
+/**
  * Construieste seria aliniata pentru ultimele N luni (cu forward-fill pe sarbatorile nationale).
  */
 export function buildCentralBankYieldsResponse(
   byBank: Map<CentralBankCode, Map<string, number>>,
   months: number = 12,
   referenceDate: Date = new Date(),
-  inflationByBank?: Map<CentralBankCode, Map<string, number>>
+  inflationByBank?: Map<CentralBankCode, Map<string, number>>,
+  source: 'BIS' | 'FRED' = 'BIS'
 ): CentralBankYieldsResponse {
   const cutoffDate = new Date(referenceDate.getTime());
   cutoffDate.setMonth(cutoffDate.getMonth() - months);
@@ -321,6 +389,7 @@ export function buildCentralBankYieldsResponse(
     banks,
     history,
     months,
+    source,
     ...(avgInflation12m !== undefined ? { avgInflation12m } : {}),
     ...(latestInflationPeriod ? { inflationLastPeriod: latestInflationPeriod } : {}),
     lastUpdated: new Date().toISOString(),
@@ -390,6 +459,73 @@ async function fetchCentralBankYieldsFromBis(months: number = 12): Promise<Centr
   return result;
 }
 
+async function fetchFredSeries(seriesId: string, startDate: string): Promise<Map<string, number>> {
+  const url = `https://fred.stlouisfed.org/graph/fredgraph.csv?id=${encodeURIComponent(seriesId)}&cosd=${startDate}`;
+  const resp = await axios.get<string>(url, {
+    timeout: REQUEST_TIMEOUT_MS,
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
+      Accept: 'text/csv,text/plain,*/*',
+    },
+  });
+  return parseFredCsv(resp.data);
+}
+
+async function fetchCentralBankYieldsFromFred(months: number = 12): Promise<CentralBankYieldsResponse> {
+  const rateStart = new Date();
+  rateStart.setMonth(rateStart.getMonth() - months);
+  rateStart.setDate(rateStart.getDate() - 45);
+  const rateStartStr = rateStart.toISOString().slice(0, 10);
+
+  // Pentru YoY CPI avem nevoie de ~28 luni in urma (12 pentru YoY + 12 medie + 4 decalaj publicare)
+  const cpiStart = new Date();
+  cpiStart.setMonth(cpiStart.getMonth() - 28);
+  const cpiStartStr = cpiStart.toISOString().slice(0, 10);
+
+  const rateEntries = Object.entries(FRED_POLICY_RATE_SERIES) as Array<[CentralBankCode, string]>;
+  const cpiEntries = Object.entries(FRED_CPI_INDEX_SERIES) as Array<[CentralBankCode, string]>;
+
+  const [rateResults, cpiResults] = await Promise.all([
+    Promise.allSettled(rateEntries.map(([, seriesId]) => fetchFredSeries(seriesId, rateStartStr))),
+    Promise.allSettled(cpiEntries.map(([, seriesId]) => fetchFredSeries(seriesId, cpiStartStr))),
+  ]);
+
+  const byBank = new Map<CentralBankCode, Map<string, number>>();
+  rateEntries.forEach(([code], idx) => {
+    const res = rateResults[idx];
+    if (res.status === 'fulfilled' && res.value.size > 0) {
+      byBank.set(code, res.value);
+    }
+  });
+
+  if (byBank.size === 0) {
+    throw new Error('Nu s-au putut prelua ratele nici din fallback-ul FRED.');
+  }
+
+  const inflationByBank = new Map<CentralBankCode, Map<string, number>>();
+  cpiEntries.forEach(([code], idx) => {
+    const res = cpiResults[idx];
+    if (res.status === 'fulfilled' && res.value.size > 0) {
+      const yoy = computeYoYInflationFromIndex(res.value);
+      if (yoy.size > 0) {
+        inflationByBank.set(code, yoy);
+      }
+    }
+  });
+
+  const result = buildCentralBankYieldsResponse(
+    byBank,
+    months,
+    new Date(),
+    inflationByBank.size > 0 ? inflationByBank : undefined,
+    'FRED'
+  );
+  result.warning =
+    'BIS (stats.bis.org) este indisponibil — date preluate din fallback FRED.';
+  saveDiskSnapshot(result);
+  return result;
+}
+
 export async function getCentralBankYields(
   forceRefresh: boolean = false,
   months: number = 12
@@ -424,31 +560,43 @@ export async function getCentralBankYields(
         timestamp: Date.now(),
       };
       return fresh;
-    } catch (err: any) {
-      console.error('[centralBankYieldsService] Eroare la preluarea ratelor BIS:', err?.message || err);
+    } catch (bisErr: any) {
+      console.error('[centralBankYieldsService] Eroare la preluarea ratelor BIS:', bisErr?.message || bisErr);
 
-      if (inMemoryCache) {
-        return {
-          ...inMemoryCache.data,
-          cached: true,
-          warning: `Date din cache in-memory (eroare refresh BIS: ${err?.message || 'timeout'})`,
-        };
-      }
-
-      const diskData = loadDiskSnapshot();
-      if (diskData) {
+      try {
+        console.warn('[centralBankYieldsService] Se trece pe fallback FRED...');
+        const fredData = await fetchCentralBankYieldsFromFred(months);
         inMemoryCache = {
-          data: diskData,
-          timestamp: Date.now() - CACHE_TTL_MS + 60000,
+          data: fredData,
+          timestamp: Date.now() - CACHE_TTL_MS + 15 * 60 * 1000, // reincearca BIS dupa 15 min
         };
-        return {
-          ...diskData,
-          cached: true,
-          warning: `Date din snapshot local (eroare rețea BIS: ${err?.message || 'timeout'})`,
-        };
-      }
+        return fredData;
+      } catch (fredErr: any) {
+        console.error('[centralBankYieldsService] Eroare și la fallback FRED:', fredErr?.message || fredErr);
 
-      throw err;
+        if (inMemoryCache) {
+          return {
+            ...inMemoryCache.data,
+            cached: true,
+            warning: `Date din cache in-memory (BIS & FRED indisponibile: ${bisErr?.message || 'eroare rețea'})`,
+          };
+        }
+
+        const diskData = loadDiskSnapshot();
+        if (diskData) {
+          inMemoryCache = {
+            data: diskData,
+            timestamp: Date.now() - CACHE_TTL_MS + 60000,
+          };
+          return {
+            ...diskData,
+            cached: true,
+            warning: `Date din snapshot local (BIS & FRED indisponibile: ${bisErr?.message || 'eroare rețea'})`,
+          };
+        }
+
+        throw bisErr;
+      }
     } finally {
       fetchPromise = null;
     }

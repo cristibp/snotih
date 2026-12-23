@@ -276,7 +276,14 @@ export async function fetchCentralBankYields(
   const response = await fetch(url);
 
   if (!response.ok) {
-    throw new Error(`Eroare la preluarea ratelor băncilor centrale (status ${response.status})`);
+    let detail = '';
+    try {
+      const body = await response.json();
+      if (body?.message) detail = ` — ${body.message}`;
+    } catch {
+      // ignora eroare de parsare JSON
+    }
+    throw new Error(`Eroare la preluarea ratelor băncilor centrale (status ${response.status})${detail}`);
   }
 
   return (await response.json()) as CentralBankYieldsResponse;

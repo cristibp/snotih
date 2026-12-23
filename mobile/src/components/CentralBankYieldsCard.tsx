@@ -181,6 +181,8 @@ export default function CentralBankYieldsCard({
     setTouchIndex(Math.max(0, Math.min(chartModel.history.length - 1, idx)));
   };
 
+  const isFredFallback = data?.source === 'FRED';
+
   return (
     <View
       style={[
@@ -190,13 +192,20 @@ export default function CentralBankYieldsCard({
     >
       <View style={styles.headerRow}>
         <View style={styles.headerTextCol}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>
-            🏦 Rate Bănci Centrale (Fed, BCE & Majore)
-          </Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              🏦 Rate Bănci Centrale (Fed, BCE & Majore)
+            </Text>
+            {isFredFallback && (
+              <View style={styles.fallbackBadge}>
+                <Text style={styles.fallbackBadgeText}>FRED fallback</Text>
+              </View>
+            )}
+          </View>
           <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
             {activePoint
               ? `📅 ${formatFullDate(activePoint.date)} — atinge legenda pentru izolare`
-              : `Comparație istorică pe ultimele ${data?.months ?? 12} luni (date BIS)`}
+              : `Comparație istorică pe ultimele ${data?.months ?? 12} luni (${isFredFallback ? 'date FRED · fallback BIS' : 'date BIS'})`}
           </Text>
         </View>
         {activeIndex !== null && (
@@ -470,10 +479,29 @@ const styles = StyleSheet.create({
   headerTextCol: {
     flex: 1,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
-    marginBottom: 4,
+  },
+  fallbackBadge: {
+    backgroundColor: 'rgba(245, 158, 11, 0.18)',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  fallbackBadgeText: {
+    color: '#F59E0B',
+    fontSize: 10,
+    fontWeight: '700',
   },
   sectionSubtitle: {
     fontSize: 12,
