@@ -53,7 +53,15 @@ type MobileSubMode = 'chart' | 'cards';
 const PINNED_STORAGE_KEY = '@watchlist_bloomberg_pinned';
 const TIMEFRAME_STORAGE_KEY = '@watchlist_bloomberg_timeframe';
 const SORT_MODE_STORAGE_KEY = '@watchlist_bloomberg_sort_mode';
+const LOOP_INTERVAL_STORAGE_KEY = '@watchlist_loop_interval_seconds';
 const VALID_TIMEFRAMES = new Set(['1D', '5D', '1M', '1Y', '3Y', '5Y', '10Y']);
+const LOOP_INTERVAL_OPTIONS = [10, 15, 30, 60] as const;
+
+function readInitialLoopInterval(): number {
+  const raw = readStoredValue(LOOP_INTERVAL_STORAGE_KEY);
+  const parsed = raw ? Number(raw) : NaN;
+  return (LOOP_INTERVAL_OPTIONS as readonly number[]).includes(parsed) ? parsed : 15;
+}
 
 function readInitialTimeframe(): string {
   const raw = readStoredValue(TIMEFRAME_STORAGE_KEY);
@@ -96,6 +104,10 @@ export default function WatchlistScreen({
   const [mobileSubMode, setMobileSubMode] = useState<MobileSubMode>('chart');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [internalKioskMode, setInternalKioskMode] = useState<boolean>(false);
+  const [isLoopMode, setIsLoopMode] = useState<boolean>(false);
+  const [isLoopPaused, setIsLoopPaused] = useState<boolean>(false);
+  const [loopIntervalSec, setLoopIntervalSec] = useState<number>(readInitialLoopInterval);
+  const [loopSecondsLeft, setLoopSecondsLeft] = useState<number>(readInitialLoopInterval);
   const [sortMode, setSortMode] = useState<BloombergSortMode>(readInitialSortMode);
   const [localPinnedByList, setLocalPinnedByList] = useState<Record<string, string[]>>(readInitialPinnedMap);
   const [priceTriggerTarget, setPriceTriggerTarget] = useState<{
@@ -113,6 +125,10 @@ export default function WatchlistScreen({
   }));
   const hasUserSelectedSortRef = useRef(false);
   const hasUserToggledPinRef = useRef(false);
+  const hasUserSelectedLoopIntervalRef = useRef(false);
+  const loopTickRef = useRef<number>(loopIntervalSec);
+  const sortedFavoritesRef = useRef<string[]>([]);
+  const selectedSymbolRef = useRef<string | null>(null);
   const scoreDialog = useCompositeScoreDialog();
 
   useEffect(() => {
@@ -142,6 +158,17 @@ export default function WatchlistScreen({
         );
       })
       .catch(() => { });
+    AsyncStorage.getItem(LOOP_INTERVAL_STORAGE_KEY)
+      .then((raw) => {
+        if (!mounted || hasUserSelectedLoopIntervalRef.current || !raw) return;
+        const parsed = Number(raw);
+        if ((LOOP_INTERVAL_OPTIONS as readonly number[]).includes(parsed)) {
+          setLoopIntervalSec(parsed);
+          loopTickRef.current = parsed;
+          setLoopSecondsLeft(parsed);
+        }
+      })
+      .catch(() => { });
     return () => {
       mounted = false;
     };
@@ -151,6 +178,10 @@ export default function WatchlistScreen({
 
   const handleToggleKiosk = (enable?: boolean) => {
     const next = enable !== undefined ? enable : !isKiosk;
+    if (!next) {
+      setIsLoopMode(false);
+      setIsLoopPaused(false);
+    }
     if (externalToggleKiosk) {
       externalToggleKiosk(next);
     } else {
@@ -162,6 +193,13 @@ export default function WatchlistScreen({
       }
     }
   };
+
+  useEffect(() => {
+    if (!isKiosk && isLoopMode) {
+      setIsLoopMode(false);
+      setIsLoopPaused(false);
+    }
+  }, [isKiosk, isLoopMode]);
 
   // ─── Multi-Favorite Lists (GitHub-backed) ───
   const {
@@ -342,6 +380,97 @@ export default function WatchlistScreen({
     [sortMode, bloombergPeriodContext?.periodLabel]
   );
 
+  useEffect(() => {
+    sortedFavoritesRef.current = sortedFavorites;
+  }, [sortedFavorites]);
+
+  useEffect(() => {
+    selectedSymbolRef.current = selectedSymbol;
+  }, [selectedSymbol]);
+
+  const resetLoopCountdown = useCallback((seconds: number) => {
+    loopTickRef.current = seconds;
+    setLoopSecondsLeft(seconds);
+  }, []);
+
+  const handleToggleLoop = useCallback((enable?: boolean) => {
+    const next = enable !== undefined ? enable : !isLoopMode;
+    if (next) {
+      setViewMode('detail');
+      setMobileSubMode('chart');
+      setIsLoopPaused(false);
+      setIsLoopMode(true);
+      resetLoopCountdown(loopIntervalSec);
+      const list = sortedFavoritesRef.current;
+      if (list.length > 0 && (!selectedSymbolRef.current || !list.includes(selectedSymbolRef.current))) {
+        setSelectedSymbol(list[0]);
+      }
+      if (!isKiosk) {
+        handleToggleKiosk(true);
+      }
+    } else {
+      setIsLoopMode(false);
+      setIsLoopPaused(false);
+    }
+  }, [isLoopMode, isKiosk, loopIntervalSec, resetLoopCountdown, setSelectedSymbol]);
+
+  const handleToggleLoopPause = useCallback(() => {
+    setIsLoopPaused((prev) => !prev);
+  }, []);
+
+  const handleCycleLoopInterval = useCallback(() => {
+    hasUserSelectedLoopIntervalRef.current = true;
+    setLoopIntervalSec((prev) => {
+      const idx = LOOP_INTERVAL_OPTIONS.indexOf(prev as (typeof LOOP_INTERVAL_OPTIONS)[number]);
+      const next = LOOP_INTERVAL_OPTIONS[(idx + 1) % LOOP_INTERVAL_OPTIONS.length];
+      loopTickRef.current = next;
+      setLoopSecondsLeft(next);
+      AsyncStorage.setItem(LOOP_INTERVAL_STORAGE_KEY, String(next)).catch((err) => {
+        console.warn('Failed to save loop interval to AsyncStorage:', err);
+      });
+      return next;
+    });
+  }, []);
+
+  const handleSelectSymbolWithLoopReset = useCallback((sym: string) => {
+    setSelectedSymbol(sym);
+    if (isLoopMode) {
+      resetLoopCountdown(loopIntervalSec);
+    }
+  }, [isLoopMode, loopIntervalSec, resetLoopCountdown, setSelectedSymbol]);
+
+  // Ensure a valid symbol from the active watchlist is selected in Loop mode
+  useEffect(() => {
+    if (!isLoopMode || sortedFavorites.length === 0) return;
+    if (!selectedSymbol || !sortedFavorites.includes(selectedSymbol)) {
+      setSelectedSymbol(sortedFavorites[0]);
+      resetLoopCountdown(loopIntervalSec);
+    }
+  }, [isLoopMode, sortedFavorites, selectedSymbol, setSelectedSymbol, loopIntervalSec, resetLoopCountdown]);
+
+  // Auto-cycle through companies of the active watchlist while in Loop mode
+  useEffect(() => {
+    if (!isActive || !isKiosk || !isLoopMode || isLoopPaused || sortedFavorites.length <= 1) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (loopTickRef.current <= 1) {
+        const list = sortedFavoritesRef.current;
+        if (list.length > 1) {
+          const idx = list.indexOf(selectedSymbolRef.current || '');
+          const nextIdx = idx >= 0 ? (idx + 1) % list.length : 0;
+          setSelectedSymbol(list[nextIdx]);
+        }
+        loopTickRef.current = loopIntervalSec;
+        setLoopSecondsLeft(loopIntervalSec);
+      } else {
+        loopTickRef.current -= 1;
+        setLoopSecondsLeft(loopTickRef.current);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isActive, isKiosk, isLoopMode, isLoopPaused, sortedFavorites.length, loopIntervalSec, setSelectedSymbol]);
+
   const isVirtualListActive = isAllListsActive || isPinnedListActive;
   const setupTargetListId = isVirtualListActive
     ? (defaultListId || allLists[0]?.id || '')
@@ -427,12 +556,12 @@ export default function WatchlistScreen({
         {!isKiosk && (
           <View style={[styles.mobileControlBar, isCompactHeight && styles.mobileControlBarCompact]}>
             <View style={styles.mobileViewTabs}>
-                {
-                  (['detail', 'grid', 'compact', 'compare'] as ViewMode[]).map((mode) => {
-                    const active = viewMode === mode;
-                    const label = isCompactMobileBar
-                  ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Mini' : 'Comp.'
-                  : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Compact' : 'Comparativ';
+              {
+                (['detail', 'grid', 'compact', 'compare'] as ViewMode[]).map((mode) => {
+                  const active = viewMode === mode;
+                  const label = isCompactMobileBar
+                    ? mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Mini' : 'Comp.'
+                    : mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Compact' : 'Comparativ';
                   const fullLabel = mode === 'detail' ? 'Detalii' : mode === 'grid' ? 'Grid' : mode === 'compact' ? 'Compact' : 'Comparativ';
                   return (
                     <TouchableOpacity
@@ -466,6 +595,33 @@ export default function WatchlistScreen({
             </View>
 
             <View style={[styles.mobileRightActions, isCompactMobileBar && styles.mobileRightActionsNarrow]}>
+              <TouchableOpacity
+                testID="watchlist-mobile-loop-btn"
+                style={[
+                  styles.kioskScreenBtn,
+                  isCompactMobileBar && styles.kioskScreenBtnNarrow,
+                  {
+                    backgroundColor: isLoopMode
+                      ? 'rgba(59, 130, 246, 0.22)'
+                      : isBlack ? '#1E293B' : colors.card,
+                    borderColor: isLoopMode ? '#3B82F6' : colors.cardBorder,
+                  },
+                ]}
+                onPress={() => handleToggleLoop(true)}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Mod Loop ecran complet prin companiile din watchlist"
+              >
+                <Text
+                  style={[
+                    styles.kioskScreenBtnText,
+                    { color: isLoopMode ? '#3B82F6' : colors.text },
+                  ]}
+                >
+                  {isCompactMobileBar ? '↻' : '↻ Loop'}
+                </Text>
+              </TouchableOpacity>
+
               <TouchableOpacity
                 style={[
                   styles.kioskScreenBtn,
@@ -898,8 +1054,15 @@ export default function WatchlistScreen({
                 onTogglePin={handleTogglePin}
                 isKiosk={isKiosk}
                 onToggleKiosk={handleToggleKiosk}
+                isLoopMode={isLoopMode}
+                isLoopPaused={isLoopPaused}
+                loopIntervalSec={loopIntervalSec}
+                loopSecondsLeft={loopSecondsLeft}
+                onToggleLoop={handleToggleLoop}
+                onToggleLoopPause={handleToggleLoopPause}
+                onCycleLoopInterval={handleCycleLoopInterval}
                 favorites={sortedFavorites}
-                onSelectSymbol={setSelectedSymbol}
+                onSelectSymbol={handleSelectSymbolWithLoopReset}
                 countdown={countdown}
                 isRefreshing={isRefreshing}
                 onManualRefresh={manualRefresh}
@@ -1220,24 +1383,25 @@ export default function WatchlistScreen({
 
         {/* Right Column: Chart Area */}
         <View style={styles.rightColumn}>
-          {/* Top Bar */}
-          <View style={styles.topRightBar}>
-            <View style={styles.viewModeTabs}>
-              {!isSidebarCollapsed ? null : (
-                <TouchableOpacity
-                  style={[
-                    styles.restoreSidebarBtn,
-                    {
-                      backgroundColor: isBlack ? '#1E293B' : colors.card,
-                      borderColor: colors.cardBorder,
-                    },
-                  ]}
-                  onPress={() => setIsSidebarCollapsed(false)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.restoreSidebarText, { color: colors.text }]}>☰</Text>
-                </TouchableOpacity>
-              )}
+          {/* Top Bar (hidden in Loop fullscreen mode so one company fills the screen) */}
+          {!(isKiosk && isLoopMode) && (
+            <View style={styles.topRightBar}>
+              <View style={styles.viewModeTabs}>
+                {!isSidebarCollapsed ? null : (
+                  <TouchableOpacity
+                    style={[
+                      styles.restoreSidebarBtn,
+                      {
+                        backgroundColor: isBlack ? '#1E293B' : colors.card,
+                        borderColor: colors.cardBorder,
+                      },
+                    ]}
+                    onPress={() => setIsSidebarCollapsed(false)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.restoreSidebarText, { color: colors.text }]}>☰</Text>
+                  </TouchableOpacity>
+                )}
                 {(['detail', 'grid', 'compact', 'compare'] as ViewMode[]).map((mode) => (
                   <TouchableOpacity
                     key={mode}
@@ -1263,43 +1427,65 @@ export default function WatchlistScreen({
                     </Text>
                   </TouchableOpacity>
                 ))}
+              </View>
+
+              <View style={styles.rightHeaderControls}>
+                {error || listsError ? (
+                  <Text style={[styles.statusHint, { color: '#EF4444' }]} numberOfLines={1}>
+                    {error || listsError}
+                  </Text>
+                ) : null}
+
+                <TouchableOpacity
+                  testID="watchlist-loop-btn"
+                  style={[
+                    styles.kioskScreenBtn,
+                    {
+                      backgroundColor: isLoopMode
+                        ? 'rgba(59, 130, 246, 0.22)'
+                        : isBlack ? '#1E293B' : colors.card,
+                      borderColor: isLoopMode ? '#3B82F6' : colors.cardBorder,
+                    },
+                  ]}
+                  onPress={() => handleToggleLoop(true)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Mod Loop ecran complet prin companiile din watchlist"
+                >
+                  <Text style={[styles.kioskScreenBtnText, { color: isLoopMode ? '#3B82F6' : colors.text }]}>
+                    ↻ Loop
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.kioskScreenBtn,
+                    {
+                      backgroundColor: isBlack ? '#1E293B' : colors.card,
+                      borderColor: colors.cardBorder,
+                    },
+                  ]}
+                  onPress={() => handleToggleKiosk()}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.kioskScreenBtnText, { color: colors.text }]}>
+                    {isKiosk ? '⬜ Ieșire' : '⬛ Kiosk'}
+                  </Text>
+                </TouchableOpacity>
+
+                <PollingDropdown
+                  currentInterval={pollingInterval}
+                  countdown={countdown}
+                  isRefreshing={isRefreshing}
+                  onSelectInterval={setPollingInterval}
+                  onManualRefresh={manualRefresh}
+                  showClock={width >= 560}
+                  showBattery={isKiosk && width >= 620}
+                  isKiosk={isKiosk}
+                />
+              </View>
             </View>
-
-            <View style={styles.rightHeaderControls}>
-              {error || listsError ? (
-                <Text style={[styles.statusHint, { color: '#EF4444' }]} numberOfLines={1}>
-                  {error || listsError}
-                </Text>
-              ) : null}
-
-              <TouchableOpacity
-                style={[
-                  styles.kioskScreenBtn,
-                  {
-                    backgroundColor: isBlack ? '#1E293B' : colors.card,
-                    borderColor: colors.cardBorder,
-                  },
-                ]}
-                onPress={() => handleToggleKiosk()}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.kioskScreenBtnText, { color: colors.text }]}>
-                  {isKiosk ? '⬜ Ieșire' : '⬛ Kiosk'}
-                </Text>
-              </TouchableOpacity>
-
-              <PollingDropdown
-                currentInterval={pollingInterval}
-                countdown={countdown}
-                isRefreshing={isRefreshing}
-                onSelectInterval={setPollingInterval}
-                onManualRefresh={manualRefresh}
-                showClock={width >= 560}
-                showBattery={isKiosk && width >= 620}
-                isKiosk={isKiosk}
-              />
-            </View>
-          </View>
+          )}
 
           {/* Live Chart Container */}
           {viewMode === 'compare' ? (
@@ -1396,8 +1582,15 @@ export default function WatchlistScreen({
               onTogglePin={handleTogglePin}
               isKiosk={isKiosk}
               onToggleKiosk={handleToggleKiosk}
+              isLoopMode={isLoopMode}
+              isLoopPaused={isLoopPaused}
+              loopIntervalSec={loopIntervalSec}
+              loopSecondsLeft={loopSecondsLeft}
+              onToggleLoop={handleToggleLoop}
+              onToggleLoopPause={handleToggleLoopPause}
+              onCycleLoopInterval={handleCycleLoopInterval}
               favorites={sortedFavorites}
-              onSelectSymbol={setSelectedSymbol}
+              onSelectSymbol={handleSelectSymbolWithLoopReset}
               countdown={countdown}
               isRefreshing={isRefreshing}
               onManualRefresh={manualRefresh}

@@ -36,6 +36,13 @@ interface WatchlistChartProps {
   onTogglePin?: (symbol: string) => void;
   isKiosk?: boolean;
   onToggleKiosk?: (enable?: boolean) => void;
+  isLoopMode?: boolean;
+  isLoopPaused?: boolean;
+  loopIntervalSec?: number;
+  loopSecondsLeft?: number;
+  onToggleLoop?: (enable?: boolean) => void;
+  onToggleLoopPause?: () => void;
+  onCycleLoopInterval?: () => void;
   favorites?: string[];
   onSelectSymbol?: (symbol: string) => void;
   countdown?: number;
@@ -63,6 +70,13 @@ export default function WatchlistChart({
   onTogglePin,
   isKiosk = false,
   onToggleKiosk,
+  isLoopMode = false,
+  isLoopPaused = false,
+  loopIntervalSec = 15,
+  loopSecondsLeft,
+  onToggleLoop,
+  onToggleLoopPause,
+  onCycleLoopInterval,
   favorites,
   onSelectSymbol,
   countdown,
@@ -153,8 +167,8 @@ export default function WatchlistChart({
   const baseChartHeight = isKiosk
     ? Math.max(250, Math.min(containerHeight - (favorites && favorites.length > 1 ? 140 : 110), 520))
     : containerHeight > 340
-    ? Math.max(200, Math.min(containerHeight - (isCompactWidth ? 150 : 115), 450))
-    : 210;
+      ? Math.max(200, Math.min(containerHeight - (isCompactWidth ? 150 : 115), 450))
+      : 210;
   const chartHeight = selectedTf === '1Y'
     ? Math.max(170, Math.min(baseChartHeight, containerHeight - (isCompactWidth ? 170 : 125)))
     : Math.max(130, baseChartHeight - (selectedTf === '1D' || selectedTf === '5D' ? 78 : 0));
@@ -644,13 +658,13 @@ export default function WatchlistChart({
                 styles.kioskBtn,
                 isPinned
                   ? {
-                      backgroundColor: 'rgba(59, 130, 246, 0.22)',
-                      borderColor: '#3B82F6',
-                    }
+                    backgroundColor: 'rgba(59, 130, 246, 0.22)',
+                    borderColor: '#3B82F6',
+                  }
                   : {
-                      backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
-                      borderColor: colors.cardBorder,
-                    },
+                    backgroundColor: isBlack ? '#1E293B' : '#E2E8F0',
+                    borderColor: colors.cardBorder,
+                  },
               ]}
               onPress={() => onTogglePin(symbol)}
               activeOpacity={0.7}
@@ -755,83 +769,190 @@ export default function WatchlistChart({
         </View>
       </View>
 
-      {/* Kiosk Mode Bar with Favorite Quick Chips & Countdown */}
+      {/* Kiosk / Loop Mode Bar with Favorite Quick Chips & Countdown */}
       {isKiosk && (
-        <View style={[styles.kioskBar, { borderBottomColor: colors.cardBorder }]}>
-          <View style={styles.kioskStatusRow}>
-            <View style={styles.livePulseDot} />
-            <Text style={styles.kioskLiveText}>KIOSK LIVE</Text>
-            {countdown !== undefined && (
-              <TouchableOpacity
-                style={[styles.kioskCountdownPill, { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9' }]}
-                onPress={onManualRefresh}
-                activeOpacity={0.7}
-                accessibilityLabel="Actualizare manuală"
+        <View style={styles.kioskBarWrapper}>
+          <View style={[styles.kioskBar, { borderBottomColor: colors.cardBorder }]}>
+            <View style={styles.kioskStatusRow}>
+              <View
+                style={[
+                  styles.livePulseDot,
+                  isLoopMode && isLoopPaused && { backgroundColor: '#F59E0B' },
+                ]}
+              />
+              <Text
+                style={[
+                  styles.kioskLiveText,
+                  isLoopMode && isLoopPaused && { color: '#F59E0B' },
+                ]}
               >
-                <Text style={[styles.kioskCountdownText, { color: isRefreshing ? '#3B82F6' : colors.textMuted }]}>
-                  {isRefreshing ? '🔄 Se actualizează...' : `🔄 ${countdown}s`}
-                </Text>
-              </TouchableOpacity>
+                {isLoopMode ? (isLoopPaused ? 'LOOP PAUZĂ' : 'LOOP LIVE') : 'KIOSK LIVE'}
+              </Text>
+
+              {isLoopMode && favorites && favorites.length > 0 && currentFavIndex >= 0 && (
+                <View style={[styles.kioskCountdownPill, { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9' }]}>
+                  <Text style={[styles.kioskCountdownText, { color: colors.text }]}>
+                    {currentFavIndex + 1}/{favorites.length}
+                  </Text>
+                </View>
+              )}
+
+              {isLoopMode && hasFavNavigation && onToggleLoopPause && (
+                <TouchableOpacity
+                  testID="watchlist-loop-pause-btn"
+                  style={[
+                    styles.kioskCountdownPill,
+                    {
+                      backgroundColor: isLoopPaused
+                        ? 'rgba(245, 158, 11, 0.2)'
+                        : 'rgba(59, 130, 246, 0.18)',
+                    },
+                  ]}
+                  onPress={onToggleLoopPause}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={isLoopPaused ? 'Reia rotația Loop' : 'Pune pe pauză rotația Loop'}
+                >
+                  <Text
+                    style={[
+                      styles.kioskCountdownText,
+                      { color: isLoopPaused ? '#F59E0B' : '#3B82F6', fontWeight: '700' },
+                    ]}
+                  >
+                    {isLoopPaused ? '▶ Reia' : '⏸ Pauză'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {isLoopMode && hasFavNavigation && onCycleLoopInterval && (
+                <TouchableOpacity
+                  testID="watchlist-loop-interval-btn"
+                  style={[styles.kioskCountdownPill, { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9' }]}
+                  onPress={onCycleLoopInterval}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Schimbă intervalul Loop (curent ${loopIntervalSec}s)`}
+                >
+                  <Text style={[styles.kioskCountdownText, { color: colors.textMuted, fontWeight: '700' }]}>
+                    {isLoopPaused || loopSecondsLeft === undefined
+                      ? `⏱ ${loopIntervalSec}s`
+                      : `↻ ${loopSecondsLeft}/${loopIntervalSec}s`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {!isLoopMode && hasFavNavigation && onToggleLoop && (
+                <TouchableOpacity
+                  testID="watchlist-kiosk-start-loop-btn"
+                  style={[styles.kioskCountdownPill, { backgroundColor: 'rgba(59, 130, 246, 0.18)' }]}
+                  onPress={() => onToggleLoop(true)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pornește rotația Loop prin companiile din watchlist"
+                >
+                  <Text style={[styles.kioskCountdownText, { color: '#3B82F6', fontWeight: '700' }]}>
+                    ↻ Loop
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {countdown !== undefined && (
+                <TouchableOpacity
+                  style={[styles.kioskCountdownPill, { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9' }]}
+                  onPress={onManualRefresh}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Actualizare manuală"
+                >
+                  <Text style={[styles.kioskCountdownText, { color: isRefreshing ? '#3B82F6' : colors.textMuted }]}>
+                    {isRefreshing ? '🔄 Se actualizează...' : `🔄 ${countdown}s`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              <ClockBatteryBadges
+                showClock={containerWidth >= 340}
+                showBattery={isKiosk && containerWidth >= 420}
+                isKiosk={isKiosk}
+              />
+            </View>
+
+            {hasFavNavigation && favorites && (
+              <View style={styles.kioskNavRow}>
+                <TouchableOpacity
+                  style={[styles.kioskArrowBtn, { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0' }]}
+                  onPress={handlePrevSymbol}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Simbolul anterior"
+                >
+                  <Text style={[styles.kioskArrowText, { color: colors.text }]}>‹</Text>
+                </TouchableOpacity>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.kioskChipsContainer}
+                >
+                  {favorites.map((sym) => {
+                    const isCurrent = sym === symbol;
+                    return (
+                      <TouchableOpacity
+                        key={sym}
+                        style={[
+                          styles.kioskSymbolChip,
+                          isCurrent
+                            ? { backgroundColor: '#3B82F6', borderColor: '#3B82F6' }
+                            : { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9', borderColor: colors.cardBorder },
+                        ]}
+                        onPress={() => onSelectSymbol!(sym)}
+                        activeOpacity={0.7}
+                      >
+                        <Text
+                          style={[
+                            styles.kioskSymbolChipText,
+                            { color: isCurrent ? '#FFFFFF' : colors.textMuted },
+                            isCurrent && { fontWeight: '800' },
+                          ]}
+                        >
+                          {sym}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                <TouchableOpacity
+                  style={[styles.kioskArrowBtn, { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0' }]}
+                  onPress={handleNextSymbol}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Simbolul următor"
+                >
+                  <Text style={[styles.kioskArrowText, { color: colors.text }]}>›</Text>
+                </TouchableOpacity>
+              </View>
             )}
-            <ClockBatteryBadges
-              showClock={containerWidth >= 340}
-              showBattery={isKiosk && containerWidth >= 420}
-              isKiosk={isKiosk}
-            />
           </View>
 
-          {hasFavNavigation && favorites && (
-            <View style={styles.kioskNavRow}>
-              <TouchableOpacity
-                style={[styles.kioskArrowBtn, { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0' }]}
-                onPress={handlePrevSymbol}
-                activeOpacity={0.7}
-                accessibilityLabel="Simbolul anterior"
-              >
-                <Text style={[styles.kioskArrowText, { color: colors.text }]}>‹</Text>
-              </TouchableOpacity>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.kioskChipsContainer}
-              >
-                {favorites.map((sym) => {
-                  const isCurrent = sym === symbol;
-                  return (
-                    <TouchableOpacity
-                      key={sym}
-                      style={[
-                        styles.kioskSymbolChip,
-                        isCurrent
-                          ? { backgroundColor: '#3B82F6', borderColor: '#3B82F6' }
-                          : { backgroundColor: isBlack ? '#1E293B' : '#F1F5F9', borderColor: colors.cardBorder },
-                      ]}
-                      onPress={() => onSelectSymbol!(sym)}
-                      activeOpacity={0.7}
-                    >
-                      <Text
-                        style={[
-                          styles.kioskSymbolChipText,
-                          { color: isCurrent ? '#FFFFFF' : colors.textMuted },
-                          isCurrent && { fontWeight: '800' },
-                        ]}
-                      >
-                        {sym}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              <TouchableOpacity
-                style={[styles.kioskArrowBtn, { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0' }]}
-                onPress={handleNextSymbol}
-                activeOpacity={0.7}
-                accessibilityLabel="Simbolul următor"
-              >
-                <Text style={[styles.kioskArrowText, { color: colors.text }]}>›</Text>
-              </TouchableOpacity>
+          {isLoopMode && hasFavNavigation && loopIntervalSec > 0 && (
+            <View
+              style={[
+                styles.loopProgressTrack,
+                { backgroundColor: isBlack ? '#1E293B' : '#E2E8F0' },
+              ]}
+            >
+              <View
+                style={[
+                  styles.loopProgressFill,
+                  {
+                    backgroundColor: isLoopPaused ? '#F59E0B' : '#3B82F6',
+                    width: `${Math.max(
+                      0,
+                      Math.min(
+                        100,
+                        ((loopIntervalSec - (loopSecondsLeft ?? loopIntervalSec)) / loopIntervalSec) * 100
+                      )
+                    )}%`,
+                  },
+                ]}
+              />
             </View>
           )}
         </View>
@@ -846,9 +967,9 @@ export default function WatchlistChart({
           { height: chartHeight },
           Platform.OS === 'web'
             ? ({
-                userSelect: 'none',
-                cursor: isRulerMode || isDraggingMeasure ? 'crosshair' : 'default',
-              } as any)
+              userSelect: 'none',
+              cursor: isRulerMode || isDraggingMeasure ? 'crosshair' : 'default',
+            } as any)
             : null,
         ]}
         onTouchStart={handleChartTouchStart}
@@ -1607,15 +1728,28 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
+  kioskBarWrapper: {
+    marginBottom: 4,
+  },
   kioskBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 5,
     borderBottomWidth: 1,
-    marginBottom: 4,
     gap: 8,
     flexWrap: 'wrap',
+  },
+  loopProgressTrack: {
+    height: 3,
+    width: '100%',
+    borderRadius: 2,
+    overflow: 'hidden',
+    marginTop: 2,
+  },
+  loopProgressFill: {
+    height: 3,
+    borderRadius: 2,
   },
   kioskStatusRow: {
     flexDirection: 'row',
