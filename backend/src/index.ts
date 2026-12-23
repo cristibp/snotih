@@ -1152,14 +1152,14 @@ app.post('/api/macro/yield-curve/refresh', async (req, res) => {
 
 /**
  * GET /api/macro/central-banks/yields
- * Returneaza ratele curente si istoricul pe ultimele N luni (implicit 9)
+ * Returneaza ratele curente, media inflatiei pe 12 luni si istoricul pe ultimele N luni (implicit 12)
  * pentru Fed, BCE si celelalte banci centrale majore (BoE, BoJ, SNB, BoC, RBA, BNR).
  */
 app.get('/api/macro/central-banks/yields', async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === 'true';
-    const rawMonths = req.query.months ? parseInt(req.query.months as string, 10) : 9;
-    const months = Number.isFinite(rawMonths) && rawMonths > 0 ? Math.min(rawMonths, 36) : 9;
+    const rawMonths = req.query.months ? parseInt(req.query.months as string, 10) : 12;
+    const months = Number.isFinite(rawMonths) && rawMonths > 0 ? Math.min(rawMonths, 36) : 12;
 
     const data = await getCentralBankYields(forceRefresh, months);
     return res.json(data);
@@ -1174,12 +1174,12 @@ app.get('/api/macro/central-banks/yields', async (req, res) => {
 
 /**
  * POST /api/macro/central-banks/yields/refresh
- * Forteaza actualizarea ratelor bancilor centrale de la BIS.
+ * Forteaza actualizarea ratelor bancilor centrale si a inflatiei de la BIS.
  */
 app.post('/api/macro/central-banks/yields/refresh', async (req, res) => {
   try {
-    const rawMonths = req.body?.months ? parseInt(req.body.months, 10) : 9;
-    const months = Number.isFinite(rawMonths) && rawMonths > 0 ? Math.min(rawMonths, 36) : 9;
+    const rawMonths = req.body?.months ? parseInt(req.body.months, 10) : 12;
+    const months = Number.isFinite(rawMonths) && rawMonths > 0 ? Math.min(rawMonths, 36) : 12;
 
     const data = await getCentralBankYields(true, months);
     return res.json(data);

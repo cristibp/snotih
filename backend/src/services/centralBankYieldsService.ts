@@ -142,12 +142,87 @@ export function parseBisPolicyRatesCsv(
 }
 
 /**
+ * Parseaza raspunsul CSV de la BIS (WS_LONG_CPI) pentru inflatia anuala (%) lunara
+ * intr-o harta pe cod de tara/banca centrala si luna (YYYY-MM).
+ */
+export function parseBisInflationCsv(
+  csvContent: string
+): Map<CentralBankCode, Map<string, number>> {
+  const byBank = new Map<CentralBankCode, Map<string, number>>();
+  const validCodes = new Set<string>(CENTRAL_BANK_DEFINITIONS.map((b) => b.code));
+
+  const lines = csvContent.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    return byBank;
+  }
+
+  const headers = parseCsvLine(lines[0]).map((h) => h.trim());
+  const areaIdx = headers.indexOf('REF_AREA');
+  const periodIdx = headers.indexOf('TIME_PERIOD');
+  const valueIdx = headers.indexOf('OBS_VALUE');
+
+  if (areaIdx === -1 || periodIdx === -1 || valueIdx === -1) {
+    throw new Error('Format CSV BIS CPI invalid: lipsesc coloanele REF_AREA / TIME_PERIOD / OBS_VALUE.');
+  }
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCsvLine(lines[i]);
+    if (cols.length <= Math.max(areaIdx, periodIdx, valueIdx)) continue;
+
+    const area = cols[areaIdx].trim();
+    const rawPeriod = cols[periodIdx].trim();
+    const valStr = cols[valueIdx].trim();
+
+    if (!validCodes.has(area) || !/^\d{4}-\d{2}(-\d{2})?$/.test(rawPeriod)) continue;
+    const val = Number(valStr);
+    if (!Number.isFinite(val)) continue;
+
+    const period = rawPeriod.slice(0, 7);
+    const code = area as CentralBankCode;
+    let periodMap = byBank.get(code);
+    if (!periodMap) {
+      periodMap = new Map<string, number>();
+      byBank.set(code, periodMap);
+    }
+    periodMap.set(period, val);
+  }
+
+  return byBank;
+}
+
+/**
+ * Calculeaza media inflatiei din ultimele 12 luni disponibile pentru o serie lunara.
+ */
+function computeInflation12mStats(
+  periodMap?: Map<string, number>
+): { avg: number; lastPeriod: string } | null {
+  if (!periodMap || periodMap.size === 0) return null;
+  const sortedPeriods = Array.from(periodMap.keys()).sort();
+  const recentPeriods = sortedPeriods.slice(-12);
+  let sum = 0;
+  let count = 0;
+  for (const p of recentPeriods) {
+    const v = periodMap.get(p);
+    if (v !== undefined && Number.isFinite(v)) {
+      sum += v;
+      count++;
+    }
+  }
+  if (count === 0) return null;
+  return {
+    avg: Math.round((sum / count) * 100) / 100,
+    lastPeriod: recentPeriods[recentPeriods.length - 1],
+  };
+}
+
+/**
  * Construieste seria aliniata pentru ultimele N luni (cu forward-fill pe sarbatorile nationale).
  */
 export function buildCentralBankYieldsResponse(
   byBank: Map<CentralBankCode, Map<string, number>>,
-  months: number = 9,
-  referenceDate: Date = new Date()
+  months: number = 12,
+  referenceDate: Date = new Date(),
+  inflationByBank?: Map<CentralBankCode, Map<string, number>>
 ): CentralBankYieldsResponse {
   const cutoffDate = new Date(referenceDate.getTime());
   cutoffDate.setMonth(cutoffDate.getMonth() - months);
@@ -194,10 +269,13 @@ export function buildCentralBankYieldsResponse(
   }
 
   const windowHistory = fullHistory.filter((pt) => pt.date >= cutoffStr);
-  const history = windowHistory.length > 0 ? windowHistory : fullHistory.slice(-195);
+  const history = windowHistory.length > 0 ? windowHistory : fullHistory.slice(-260);
 
   const firstPoint = history[0];
   const banks: CentralBankInfo[] = [];
+  let inflationSum = 0;
+  let inflationCount = 0;
+  let latestInflationPeriod: string | undefined;
 
   for (const def of CENTRAL_BANK_DEFINITIONS) {
     const dateMap = byBank.get(def.code);
@@ -207,7 +285,16 @@ export function buildCentralBankYieldsResponse(
     const lastDate = bankDates[bankDates.length - 1];
     const currentRate = dateMap.get(lastDate)!;
     const startRate = firstPoint?.rates[def.code] ?? currentRate;
-    const change9mBps = Math.round((currentRate - startRate) * 100);
+    const change12mBps = Math.round((currentRate - startRate) * 100);
+
+    const inflationStats = computeInflation12mStats(inflationByBank?.get(def.code));
+    if (inflationStats) {
+      inflationSum += inflationStats.avg;
+      inflationCount++;
+      if (!latestInflationPeriod || inflationStats.lastPeriod > latestInflationPeriod) {
+        latestInflationPeriod = inflationStats.lastPeriod;
+      }
+    }
 
     banks.push({
       code: def.code,
@@ -217,20 +304,53 @@ export function buildCentralBankYieldsResponse(
       color: def.color,
       currentRate,
       lastDate,
-      change9mBps,
+      change12mBps,
+      ...(inflationStats
+        ? {
+            inflationAvg12m: inflationStats.avg,
+            inflationLastPeriod: inflationStats.lastPeriod,
+          }
+        : {}),
     });
   }
+
+  const avgInflation12m =
+    inflationCount > 0 ? Math.round((inflationSum / inflationCount) * 100) / 100 : undefined;
 
   return {
     banks,
     history,
     months,
+    ...(avgInflation12m !== undefined ? { avgInflation12m } : {}),
+    ...(latestInflationPeriod ? { inflationLastPeriod: latestInflationPeriod } : {}),
     lastUpdated: new Date().toISOString(),
     cached: false,
   };
 }
 
-async function fetchCentralBankYieldsFromBis(months: number = 9): Promise<CentralBankYieldsResponse> {
+async function fetchInflationFromBis(): Promise<Map<CentralBankCode, Map<string, number>>> {
+  // Cerem cu ~16 luni in urma pentru a avea garantat ultimele 12 observatii lunare (decalaj publicare CPI)
+  const startDate = new Date();
+  startDate.setMonth(startDate.getMonth() - 16);
+  const startPeriod = startDate.toISOString().slice(0, 7);
+
+  const codes = CENTRAL_BANK_DEFINITIONS.map((b) => b.code).join('+');
+  const url =
+    process.env.BIS_CPI_URL ||
+    `https://stats.bis.org/api/v1/data/WS_LONG_CPI/M.${codes}.771?startPeriod=${startPeriod}&format=csv`;
+
+  const resp = await axios.get<string>(url, {
+    timeout: REQUEST_TIMEOUT_MS,
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
+      Accept: 'text/csv,text/plain,*/*',
+    },
+  });
+
+  return parseBisInflationCsv(resp.data);
+}
+
+async function fetchCentralBankYieldsFromBis(months: number = 12): Promise<CentralBankYieldsResponse> {
   // Cerem cu ~20 zile in plus fata de N luni pentru a avea valori de start curate la forward-fill
   const startDate = new Date();
   startDate.setMonth(startDate.getMonth() - months);
@@ -242,23 +362,37 @@ async function fetchCentralBankYieldsFromBis(months: number = 9): Promise<Centra
     process.env.BIS_CBPOL_URL ||
     `https://stats.bis.org/api/v1/data/WS_CBPOL/D.${codes}?startPeriod=${startPeriod}&format=csv`;
 
-  const resp = await axios.get<string>(url, {
-    timeout: REQUEST_TIMEOUT_MS,
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
-      Accept: 'text/csv,text/plain,*/*',
-    },
-  });
+  const [policyResp, inflationResult] = await Promise.all([
+    axios.get<string>(url, {
+      timeout: REQUEST_TIMEOUT_MS,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
+        Accept: 'text/csv,text/plain,*/*',
+      },
+    }),
+    fetchInflationFromBis().catch((err: any) => {
+      console.warn('[centralBankYieldsService] Nu s-au putut prelua datele de inflație BIS (WS_LONG_CPI):', err?.message || err);
+      return null;
+    }),
+  ]);
 
-  const byBank = parseBisPolicyRatesCsv(resp.data);
-  const result = buildCentralBankYieldsResponse(byBank, months);
+  const byBank = parseBisPolicyRatesCsv(policyResp.data);
+  const result = buildCentralBankYieldsResponse(
+    byBank,
+    months,
+    new Date(),
+    inflationResult ?? undefined
+  );
+  if (!inflationResult) {
+    result.warning = 'Datele de inflație (BIS CPI) sunt momentan indisponibile.';
+  }
   saveDiskSnapshot(result);
   return result;
 }
 
 export async function getCentralBankYields(
   forceRefresh: boolean = false,
-  months: number = 9
+  months: number = 12
 ): Promise<CentralBankYieldsResponse> {
   const now = Date.now();
 

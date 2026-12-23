@@ -262,11 +262,11 @@ export async function refreshYieldCurveStatus(days: number = 30): Promise<YieldC
 
 /**
  * Preia randamentele / ratele de politica monetara ale principalelor banci centrale
- * (Fed, BCE, BoE, BoJ, SNB, BoC, RBA, BNR) si istoricul pe ultimele N luni (implicit 9).
+ * (Fed, BCE, BoE, BoJ, SNB, BoC, RBA, BNR), media inflatiei pe 12 luni si istoricul pe ultimele N luni (implicit 12).
  */
 export async function fetchCentralBankYields(
   forceRefresh: boolean = false,
-  months: number = 9
+  months: number = 12
 ): Promise<CentralBankYieldsResponse> {
   const queryParams = new URLSearchParams();
   if (forceRefresh) queryParams.set('refresh', 'true');
@@ -286,7 +286,7 @@ export async function fetchCentralBankYields(
  * Forteaza actualizarea ratelor bancilor centrale pe server.
  */
 export async function refreshCentralBankYields(
-  months: number = 9
+  months: number = 12
 ): Promise<CentralBankYieldsResponse> {
   const response = await fetch(`${API_BASE_URL}/api/macro/central-banks/yields/refresh`, {
     method: 'POST',

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchCentralBankYields, refreshCentralBankYields } from '../api/client';
 import { CentralBankYieldsResponse } from '../api/types';
 
-export function useCentralBankYields(months: number = 9) {
+export function useCentralBankYields(months: number = 12) {
   const [data, setData] = useState<CentralBankYieldsResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);

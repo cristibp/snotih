@@ -63,6 +63,13 @@ function formatRate(val: number): string {
   return `${val.toFixed(2)}%`;
 }
 
+function formatMonthYear(periodStr: string): string {
+  const parts = periodStr.split('-');
+  if (parts.length < 2) return periodStr;
+  const monthIdx = Math.max(0, Math.min(11, parseInt(parts[1], 10) - 1));
+  return `${MONTHS_RO[monthIdx]} ${parts[0]}`;
+}
+
 function formatBpsDelta(bps: number): string {
   if (bps === 0) return '0 bps';
   return `${bps > 0 ? '+' : ''}${bps} bps`;
@@ -189,7 +196,7 @@ export default function CentralBankYieldsCard({
           <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
             {activePoint
               ? `📅 ${formatFullDate(activePoint.date)} — atinge legenda pentru izolare`
-              : `Comparație istorică pe ultimele ${data?.months ?? 9} luni (date BIS)`}
+              : `Comparație istorică pe ultimele ${data?.months ?? 12} luni (date BIS)`}
           </Text>
         </View>
         {activeIndex !== null && (
@@ -232,6 +239,26 @@ export default function CentralBankYieldsCard({
         </View>
       ) : data ? (
         <>
+          {data.avgInflation12m !== undefined ? (
+            <View
+              style={[
+                styles.inflationSummaryBar,
+                {
+                  backgroundColor: isBlack ? '#0F172A' : colors.segmentBackground,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.inflationSummaryLabel, { color: colors.textMuted }]}>
+                🌡️ Medie inflație 12L ({data.banks.filter((b) => b.inflationAvg12m !== undefined).length} țări)
+                {data.inflationLastPeriod ? ` · până la ${formatMonthYear(data.inflationLastPeriod)}` : ''}
+              </Text>
+              <Text style={[styles.inflationSummaryValue, { color: colors.text }]}>
+                {formatRate(data.avgInflation12m)}
+              </Text>
+            </View>
+          ) : null}
+
           {/* Grid cu ratele curente ale bancilor centrale */}
           <View style={styles.banksGrid}>
             {data.banks.map((bank) => {
@@ -242,9 +269,9 @@ export default function CentralBankYieldsCard({
                   ? activePoint.rates[bank.code]
                   : bank.currentRate;
               const deltaColor =
-                bank.change9mBps > 0
+                bank.change12mBps > 0
                   ? '#EA580C'
-                  : bank.change9mBps < 0
+                  : bank.change12mBps < 0
                     ? '#10B981'
                     : colors.textSubtle;
 
@@ -277,14 +304,17 @@ export default function CentralBankYieldsCard({
                     {formatRate(displayedRate)}
                   </Text>
                   <Text style={[styles.bankDeltaText, { color: deltaColor }]}>
-                    9L: {formatBpsDelta(bank.change9mBps)}
+                    12L: {formatBpsDelta(bank.change12mBps)}
+                  </Text>
+                  <Text style={[styles.bankInflationText, { color: colors.textMuted }]}>
+                    Infl. 12L: {bank.inflationAvg12m !== undefined ? `${bank.inflationAvg12m.toFixed(2)}%` : '—'}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
 
-          {/* Grafic comparativ pe 9 luni */}
+          {/* Grafic comparativ pe 12 luni */}
           <View
             style={styles.chartWrapper}
             onLayout={onLayout}
@@ -484,6 +514,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  inflationSummaryBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: 10,
+    gap: 8,
+  },
+  inflationSummaryLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    flex: 1,
+  },
+  inflationSummaryValue: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
   banksGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -527,6 +577,11 @@ const styles = StyleSheet.create({
   bankDeltaText: {
     fontSize: 10,
     fontWeight: '600',
+  },
+  bankInflationText: {
+    fontSize: 9.5,
+    fontWeight: '500',
+    marginTop: 2,
   },
   chartWrapper: {
     width: '100%',

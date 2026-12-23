@@ -588,7 +588,9 @@ export interface CentralBankInfo {
   color: string;
   currentRate: number;
   lastDate: string;
-  change9mBps: number;
+  change12mBps: number;
+  inflationAvg12m?: number;
+  inflationLastPeriod?: string;
 }
 
 export interface CentralBankHistoryPoint {
@@ -600,6 +602,8 @@ export interface CentralBankYieldsResponse {
   banks: CentralBankInfo[];
   history: CentralBankHistoryPoint[];
   months: number;
+  avgInflation12m?: number;
+  inflationLastPeriod?: string;
   lastUpdated: string;
   cached: boolean;
   warning?: string;

@@ -15,7 +15,7 @@ import { useTheme } from '../theme/ThemeContext';
 export default function RecessionScreen() {
   const { colors, isBlack } = useTheme();
   const { data, isLoading, isRefreshing, error, refresh, reload } = useYieldCurve(30);
-  const centralBanks = useCentralBankYields(9);
+  const centralBanks = useCentralBankYields(12);
 
   const handleRefreshAll = () => {
     refresh();
@@ -406,7 +406,7 @@ export default function RecessionScreen() {
         </View>
       ) : null}
 
-      {/* Central Bank Policy Yields & 9-Month Comparison Chart */}
+      {/* Central Bank Policy Yields & 12-Month Comparison Chart */}
       <CentralBankYieldsCard
         data={centralBanks.data}
         isLoading={centralBanks.isLoading}
