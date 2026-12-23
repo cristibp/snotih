@@ -1,6 +1,7 @@
 import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import {
   CentralBankCode,
   CentralBankHistoryPoint,
@@ -11,7 +12,9 @@ import {
 const DATA_DIR = path.join(__dirname, '..', '..', 'data');
 const SNAPSHOT_FILE = path.join(DATA_DIR, 'central-bank-yields-cache.json');
 const CACHE_TTL_MS = Number(process.env.MACRO_CACHE_TTL_MS) || 6 * 60 * 60 * 1000;
-const REQUEST_TIMEOUT_MS = Number(process.env.BIS_REQUEST_TIMEOUT_MS) || 12000;
+const REQUEST_TIMEOUT_MS = Number(process.env.BIS_REQUEST_TIMEOUT_MS) || 15000;
+const BIS_BULK_CBPOL_URL = 'https://data.bis.org/static/bulk/WS_CBPOL_csv_col.zip';
+const BIS_BULK_CPI_URL = 'https://data.bis.org/static/bulk/WS_LONG_CPI_csv_col.zip';
 
 interface CentralBankDefinition {
   code: CentralBankCode;
@@ -109,6 +112,169 @@ export function parseCsvLine(line: string): string[] {
   }
   cols.push(cur);
   return cols;
+}
+
+/**
+ * Extrage continutul primului fisier dintr-o arhiva ZIP standard (fara dependente externe),
+ * citind Central Directory pentru a suporta si arhive cu data descriptor.
+ */
+export function extractFirstZipEntry(zipBuffer: Buffer): Buffer {
+  // Cauta End of Central Directory (0x06054b50) din coada bufferului
+  const minEocdSize = 22;
+  const maxComment = Math.min(zipBuffer.length - minEocdSize, 65535);
+  let eocdOffset = -1;
+  for (let i = zipBuffer.length - minEocdSize; i >= zipBuffer.length - minEocdSize - maxComment; i--) {
+    if (zipBuffer.readUInt32LE(i) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('Arhivă ZIP invalidă: lipsește End of Central Directory.');
+  }
+
+  const cdOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
+  if (cdOffset + 46 > zipBuffer.length || zipBuffer.readUInt32LE(cdOffset) !== 0x02014b50) {
+    throw new Error('Arhivă ZIP invalidă: Central Directory corupt.');
+  }
+
+  const compressionMethod = zipBuffer.readUInt16LE(cdOffset + 10);
+  const compressedSize = zipBuffer.readUInt32LE(cdOffset + 20);
+  const localHeaderOffset = zipBuffer.readUInt32LE(cdOffset + 42);
+
+  if (localHeaderOffset + 30 > zipBuffer.length || zipBuffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+    throw new Error('Arhivă ZIP invalidă: Local File Header corupt.');
+  }
+
+  const fileNameLen = zipBuffer.readUInt16LE(localHeaderOffset + 26);
+  const extraLen = zipBuffer.readUInt16LE(localHeaderOffset + 28);
+  const dataStart = localHeaderOffset + 30 + fileNameLen + extraLen;
+  const compressedData = zipBuffer.subarray(dataStart, dataStart + compressedSize);
+
+  if (compressionMethod === 0) {
+    return compressedData;
+  }
+  if (compressionMethod === 8) {
+    return zlib.inflateRawSync(compressedData);
+  }
+  throw new Error(`Metodă de compresie ZIP nesuportată: ${compressionMethod}`);
+}
+
+/**
+ * Parseaza fisierul BIS bulk columnar WS_CBPOL_csv_col.csv (rand = serie, coloane = date YYYY-MM-DD).
+ */
+export function parseBisPolicyRatesColCsv(
+  csvContent: string,
+  minDate?: string
+): Map<CentralBankCode, Map<string, number>> {
+  const byBank = new Map<CentralBankCode, Map<string, number>>();
+  const validCodes = new Set<string>(CENTRAL_BANK_DEFINITIONS.map((b) => b.code));
+
+  const lines = csvContent.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    return byBank;
+  }
+
+  const headers = parseCsvLine(lines[0]).map((h) => h.trim());
+  const freqIdx = headers.indexOf('FREQ');
+  const areaIdx = headers.indexOf('REF_AREA');
+  if (freqIdx === -1 || areaIdx === -1) {
+    throw new Error('Format CSV BIS bulk CBPOL invalid: lipsesc coloanele FREQ / REF_AREA.');
+  }
+
+  const dateCols: Array<{ idx: number; date: string }> = [];
+  for (let c = 0; c < headers.length; c++) {
+    const h = headers[c];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(h) && (!minDate || h >= minDate)) {
+      dateCols.push({ idx: c, date: h });
+    }
+  }
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.startsWith('D,')) continue;
+    const cols = parseCsvLine(line);
+    const freq = cols[freqIdx]?.trim();
+    const area = cols[areaIdx]?.trim();
+    if (freq !== 'D' || !validCodes.has(area)) continue;
+
+    const code = area as CentralBankCode;
+    const dateMap = new Map<string, number>();
+    for (const { idx, date } of dateCols) {
+      if (idx >= cols.length) continue;
+      const valStr = cols[idx].trim();
+      if (!valStr) continue;
+      const val = Number(valStr);
+      if (Number.isFinite(val)) {
+        dateMap.set(date, val);
+      }
+    }
+    if (dateMap.size > 0) {
+      byBank.set(code, dateMap);
+    }
+  }
+
+  return byBank;
+}
+
+/**
+ * Parseaza fisierul BIS bulk columnar WS_LONG_CPI_csv_col.csv pentru inflatia lunara YoY (%)
+ * (FREQ = M, UNIT_MEASURE = 771, coloane = luni YYYY-MM).
+ */
+export function parseBisInflationColCsv(
+  csvContent: string,
+  minPeriod?: string
+): Map<CentralBankCode, Map<string, number>> {
+  const byBank = new Map<CentralBankCode, Map<string, number>>();
+  const validCodes = new Set<string>(CENTRAL_BANK_DEFINITIONS.map((b) => b.code));
+
+  const lines = csvContent.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) {
+    return byBank;
+  }
+
+  const headers = parseCsvLine(lines[0]).map((h) => h.trim());
+  const freqIdx = headers.indexOf('FREQ');
+  const areaIdx = headers.indexOf('REF_AREA');
+  const unitIdx = headers.indexOf('UNIT_MEASURE');
+  if (freqIdx === -1 || areaIdx === -1 || unitIdx === -1) {
+    throw new Error('Format CSV BIS bulk CPI invalid: lipsesc coloanele FREQ / REF_AREA / UNIT_MEASURE.');
+  }
+
+  const periodCols: Array<{ idx: number; period: string }> = [];
+  for (let c = 0; c < headers.length; c++) {
+    const h = headers[c];
+    if (/^\d{4}-\d{2}$/.test(h) && (!minPeriod || h >= minPeriod)) {
+      periodCols.push({ idx: c, period: h });
+    }
+  }
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.startsWith('M,')) continue;
+    const cols = parseCsvLine(line);
+    const freq = cols[freqIdx]?.trim();
+    const area = cols[areaIdx]?.trim();
+    const unit = cols[unitIdx]?.trim();
+    if (freq !== 'M' || unit !== '771' || !validCodes.has(area)) continue;
+
+    const code = area as CentralBankCode;
+    const periodMap = new Map<string, number>();
+    for (const { idx, period } of periodCols) {
+      if (idx >= cols.length) continue;
+      const valStr = cols[idx].trim();
+      if (!valStr) continue;
+      const val = Number(valStr);
+      if (Number.isFinite(val)) {
+        periodMap.set(period, val);
+      }
+    }
+    if (periodMap.size > 0) {
+      byBank.set(code, periodMap);
+    }
+  }
+
+  return byBank;
 }
 
 /**
@@ -397,26 +563,38 @@ export function buildCentralBankYieldsResponse(
   };
 }
 
+async function fetchZipCsv(url: string): Promise<string> {
+  const resp = await axios.get<ArrayBuffer>(url, {
+    timeout: REQUEST_TIMEOUT_MS,
+    responseType: 'arraybuffer',
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
+      Accept: 'application/zip,application/octet-stream,*/*',
+    },
+  });
+  const csvBuffer = extractFirstZipEntry(Buffer.from(resp.data));
+  return csvBuffer.toString('utf-8');
+}
+
 async function fetchInflationFromBis(): Promise<Map<CentralBankCode, Map<string, number>>> {
   // Cerem cu ~16 luni in urma pentru a avea garantat ultimele 12 observatii lunare (decalaj publicare CPI)
   const startDate = new Date();
   startDate.setMonth(startDate.getMonth() - 16);
   const startPeriod = startDate.toISOString().slice(0, 7);
 
-  const codes = CENTRAL_BANK_DEFINITIONS.map((b) => b.code).join('+');
-  const url =
-    process.env.BIS_CPI_URL ||
-    `https://stats.bis.org/api/v1/data/WS_LONG_CPI/M.${codes}.771?startPeriod=${startPeriod}&format=csv`;
+  if (process.env.BIS_CPI_URL) {
+    const resp = await axios.get<string>(process.env.BIS_CPI_URL, {
+      timeout: REQUEST_TIMEOUT_MS,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
+        Accept: 'text/csv,text/plain,*/*',
+      },
+    });
+    return parseBisInflationCsv(resp.data);
+  }
 
-  const resp = await axios.get<string>(url, {
-    timeout: REQUEST_TIMEOUT_MS,
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
-      Accept: 'text/csv,text/plain,*/*',
-    },
-  });
-
-  return parseBisInflationCsv(resp.data);
+  const csvContent = await fetchZipCsv(BIS_BULK_CPI_URL);
+  return parseBisInflationColCsv(csvContent, startPeriod);
 }
 
 async function fetchCentralBankYieldsFromBis(months: number = 12): Promise<CentralBankYieldsResponse> {
@@ -426,31 +604,34 @@ async function fetchCentralBankYieldsFromBis(months: number = 12): Promise<Centr
   startDate.setDate(startDate.getDate() - 20);
   const startPeriod = startDate.toISOString().slice(0, 10);
 
-  const codes = CENTRAL_BANK_DEFINITIONS.map((b) => b.code).join('+');
-  const url =
-    process.env.BIS_CBPOL_URL ||
-    `https://stats.bis.org/api/v1/data/WS_CBPOL/D.${codes}?startPeriod=${startPeriod}&format=csv`;
+  const fetchRatesPromise = process.env.BIS_CBPOL_URL
+    ? axios
+        .get<string>(process.env.BIS_CBPOL_URL, {
+          timeout: REQUEST_TIMEOUT_MS,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
+            Accept: 'text/csv,text/plain,*/*',
+          },
+        })
+        .then((resp) => parseBisPolicyRatesCsv(resp.data))
+    : fetchZipCsv(BIS_BULK_CBPOL_URL).then((csvContent) =>
+        parseBisPolicyRatesColCsv(csvContent, startPeriod)
+      );
 
-  const [policyResp, inflationResult] = await Promise.all([
-    axios.get<string>(url, {
-      timeout: REQUEST_TIMEOUT_MS,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; MacroCentralBankYields/1.0)',
-        Accept: 'text/csv,text/plain,*/*',
-      },
-    }),
+  const [byBank, inflationResult] = await Promise.all([
+    fetchRatesPromise,
     fetchInflationFromBis().catch((err: any) => {
-      console.warn('[centralBankYieldsService] Nu s-au putut prelua datele de inflație BIS (WS_LONG_CPI):', err?.message || err);
+      console.warn('[centralBankYieldsService] Nu s-au putut prelua datele de inflație BIS:', err?.message || err);
       return null;
     }),
   ]);
 
-  const byBank = parseBisPolicyRatesCsv(policyResp.data);
   const result = buildCentralBankYieldsResponse(
     byBank,
     months,
     new Date(),
-    inflationResult ?? undefined
+    inflationResult ?? undefined,
+    'BIS'
   );
   if (!inflationResult) {
     result.warning = 'Datele de inflație (BIS CPI) sunt momentan indisponibile.';

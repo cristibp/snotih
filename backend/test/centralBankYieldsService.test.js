@@ -1,9 +1,13 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const zlib = require('node:zlib');
 const {
   parseCsvLine,
   parseBisPolicyRatesCsv,
+  parseBisPolicyRatesColCsv,
   parseBisInflationCsv,
+  parseBisInflationColCsv,
+  extractFirstZipEntry,
   parseFredCsv,
   computeYoYInflationFromIndex,
   buildCentralBankYieldsResponse,
@@ -167,4 +171,68 @@ test('computeYoYInflationFromIndex computes monthly YoY percentage change', () =
   assert.equal(yoy.size, 2);
   assert.equal(yoy.get('2026-10'), 2.5);
   assert.equal(yoy.get('2026-11'), 3.0);
+});
+
+test('extractFirstZipEntry inflates a deflated single-entry ZIP buffer', () => {
+  const payload = Buffer.from('FREQ,REF_AREA\nD,US\n', 'utf-8');
+  const deflated = zlib.deflateRawSync(payload);
+  const name = Buffer.from('test.csv', 'utf-8');
+
+  const lfh = Buffer.alloc(30 + name.length);
+  lfh.writeUInt32LE(0x04034b50, 0);
+  lfh.writeUInt16LE(8, 8);
+  lfh.writeUInt32LE(deflated.length, 18);
+  lfh.writeUInt32LE(payload.length, 22);
+  lfh.writeUInt16LE(name.length, 26);
+  name.copy(lfh, 30);
+
+  const cd = Buffer.alloc(46 + name.length);
+  cd.writeUInt32LE(0x02014b50, 0);
+  cd.writeUInt16LE(8, 10);
+  cd.writeUInt32LE(deflated.length, 20);
+  cd.writeUInt32LE(payload.length, 24);
+  cd.writeUInt16LE(name.length, 28);
+  cd.writeUInt32LE(0, 42);
+  name.copy(cd, 46);
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(lfh.length + deflated.length, 16);
+
+  const zipBuf = Buffer.concat([lfh, deflated, cd, eocd]);
+  const extracted = extractFirstZipEntry(zipBuf);
+  assert.equal(extracted.toString('utf-8'), payload.toString('utf-8'));
+});
+
+test('parseBisPolicyRatesColCsv and parseBisInflationColCsv parse columnar BIS CSV files', () => {
+  const cbCsv = [
+    'FREQ,Frequency,REF_AREA,Reference area,TITLE,2025-01-01,2026-12-20,2026-12-21',
+    'D,Daily,US,United States,"Title, with comma",4.5,4.125,4.125',
+    'D,Daily,RO,Romania,"BNR policy rate",6.5,6.5,6.5',
+    'M,Monthly,US,United States,"Monthly ignored",4.5,4.125,4.125',
+    'D,Daily,XX,Unknown,"Ignored",1.0,1.0,1.0',
+  ].join('\n');
+
+  const cbParsed = parseBisPolicyRatesColCsv(cbCsv, '2026-01-01');
+  assert.equal(cbParsed.size, 2);
+  assert.equal(cbParsed.get('US').has('2025-01-01'), false);
+  assert.equal(cbParsed.get('US').get('2026-12-21'), 4.125);
+  assert.equal(cbParsed.get('RO').get('2026-12-21'), 6.5);
+
+  const cpiCsv = [
+    'FREQ,REF_AREA,UNIT_MEASURE,2025-01,2026-10,2026-11',
+    'M,US,771,2.8,NaN,3.677',
+    'M,RO,771,5.0,6.942,6.741',
+    'M,RO,628,180,209,210',
+    'A,US,771,2.6,,',
+  ].join('\n');
+
+  const cpiParsed = parseBisInflationColCsv(cpiCsv, '2026-01');
+  assert.equal(cpiParsed.size, 2);
+  assert.equal(cpiParsed.get('US').has('2025-01'), false);
+  assert.equal(cpiParsed.get('US').has('2026-10'), false);
+  assert.equal(cpiParsed.get('US').get('2026-11'), 3.677);
+  assert.equal(cpiParsed.get('RO').get('2026-10'), 6.942);
+  assert.equal(cpiParsed.get('RO').get('2026-11'), 6.741);
 });
