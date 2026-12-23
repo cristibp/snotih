@@ -259,7 +259,7 @@ export default function CentralBankYieldsCard({
               ]}
             >
               <Text style={[styles.inflationSummaryLabel, { color: colors.textMuted }]}>
-                🌡️ Medie inflație 12L ({data.banks.filter((b) => b.inflationAvg12m !== undefined).length} țări)
+                🌡️ Medie inflație 12L ({data.banks.filter((b) => b.inflationAvg12m !== undefined).length} regiuni)
                 {data.inflationLastPeriod ? ` · până la ${formatMonthYear(data.inflationLastPeriod)}` : ''}
               </Text>
               <Text style={[styles.inflationSummaryValue, { color: colors.text }]}>

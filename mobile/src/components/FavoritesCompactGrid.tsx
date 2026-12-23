@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   LayoutChangeEvent,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -583,6 +584,16 @@ export default function FavoritesCompactGrid({
             isKiosk && styles.scrollContentKiosk,
           ]}
           showsVerticalScrollIndicator={true}
+          refreshControl={
+            onManualRefresh ? (
+              <RefreshControl
+                refreshing={Boolean(isRefreshing)}
+                onRefresh={onManualRefresh}
+                tintColor="#3B82F6"
+                colors={['#3B82F6']}
+              />
+            ) : undefined
+          }
         >
           <View style={styles.columnsWrap}>
             {columns.map((colSymbols, colIdx) => (
@@ -720,22 +731,22 @@ const styles = StyleSheet.create({
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderBottomWidth: 1,
   },
   colHeaderText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
-    letterSpacing: 0.3,
+    letterSpacing: 0.4,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    minHeight: 23,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    minHeight: 34,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   colSymbol: {
@@ -747,16 +758,16 @@ const styles = StyleSheet.create({
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 5,
   },
   pinDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: '#3B82F6',
   },
   symbolText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
     flexShrink: 1,
   },
@@ -766,7 +777,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   numText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '500',
   },
   colPrice: {
@@ -779,28 +790,28 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   priceText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
   colRsi: {
-    width: 40,
+    width: 48,
     textAlign: 'right',
   },
   colRsiCell: {
-    width: 40,
+    width: 48,
     alignItems: 'flex-end',
-    marginLeft: 4,
+    marginLeft: 6,
   },
   rsiBadge: {
-    minWidth: 34,
-    paddingHorizontal: 4,
-    paddingVertical: 1,
+    minWidth: 42,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     borderRadius: 4,
     alignItems: 'center',
   },
   rsiText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
