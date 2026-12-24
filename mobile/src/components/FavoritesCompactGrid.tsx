@@ -181,6 +181,22 @@ export default function FavoritesCompactGrid({
     const high = quote?.high;
     const hasPrice = typeof price === 'number' && Number.isFinite(price) && price > 0;
     const changePct = quote?.changePercent;
+    const changeAbs = quote?.change;
+    const hasChange =
+      typeof changeAbs === 'number' &&
+      Number.isFinite(changeAbs) &&
+      typeof changePct === 'number' &&
+      Number.isFinite(changePct);
+    const changeColor = hasChange
+      ? changePct > 0
+        ? '#10B981'
+        : changePct < 0
+          ? '#EF4444'
+          : colors.textMuted
+      : colors.textMuted;
+    const changeText = hasChange
+      ? `${changeAbs >= 0 ? '+' : ''}${formatPrice(changeAbs, symbol)} (${changePct >= 0 ? '+' : ''}${changePct.toFixed(2)}%)`
+      : null;
     const priceColor =
       typeof changePct === 'number' && Number.isFinite(changePct)
         ? changePct > 0
@@ -214,6 +230,15 @@ export default function FavoritesCompactGrid({
           <Text style={[styles.symbolText, { color: colors.text }]} numberOfLines={1}>
             {symbol}
           </Text>
+          {changeText ? (
+            <Text
+              testID={`compact-change-${symbol}`}
+              style={[styles.changeText, { color: changeColor }]}
+              numberOfLines={1}
+            >
+              {changeText}
+            </Text>
+          ) : null}
         </View>
 
         <Text style={[styles.numText, styles.colNum, { color: colors.textMuted }]} numberOfLines={1}>
@@ -750,11 +775,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   colSymbol: {
-    flex: 1.25,
+    flex: 1.85,
     minWidth: 0,
   },
   colSymbolCell: {
-    flex: 1.25,
+    flex: 1.85,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
@@ -769,10 +794,16 @@ const styles = StyleSheet.create({
   symbolText: {
     fontSize: 13,
     fontWeight: '800',
+    flexShrink: 0,
+  },
+  changeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
     flexShrink: 1,
   },
   colNum: {
-    flex: 0.95,
+    flex: 0.75,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
@@ -781,12 +812,12 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   colPrice: {
-    flex: 1,
+    flex: 0.85,
     textAlign: 'right',
     fontVariant: ['tabular-nums'],
   },
   colPriceBtn: {
-    flex: 1,
+    flex: 0.85,
     alignItems: 'flex-end',
   },
   priceText: {
