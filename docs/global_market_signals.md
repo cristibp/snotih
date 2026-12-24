@@ -6,7 +6,7 @@ Documentație tehnică și de arhitectură pentru modulul **Global Market Signal
 
 ## 1. Obiectiv și Prezentare Generală
 
-Modulul monitorizează și analizează în timp real **8 indicatori-cheie ai piețelor financiare internaționale** înainte de deschiderea burselor europene și înainte de ședința oficială BNR:
+Modulul monitorizează și analizează în timp real **10 indicatori-cheie ai piețelor financiare internaționale** înainte de deschiderea burselor europene și înainte de ședința oficială BNR:
 1. **S&P 500 Futures (ES / ES=F)**
 2. **Nasdaq 100 Futures (NQ / NQ=F)**
 3. **Dow Jones Futures (YM / YM=F)**
@@ -14,7 +14,9 @@ Modulul monitorizează și analizează în timp real **8 indicatori-cheie ai pie
 5. **Nikkei 225 Futures pe Osaka/JPX (1321.T)**
 6. **TOPIX Futures / Indice Larg (1306.T)**
 7. **Bursa din Tokyo / TSE Spot (^N225)**
-8. **Cursul USD/JPY (JPY=X)**
+8. **Euro Stoxx 50 — EU Proxy (`EU:EUSTX50` via iTick; fallback Yahoo `^STOXX50E`)**
+9. **DAX / GER30 — EU Proxy (`DE:GER30` via iTick; fallback Yahoo `^GDAXI`)**
+10. **Cursul USD/JPY (JPY=X)**
 
 Modulul determină **impactul direcțional** (Pozitiv / Neutru / Negativ) asupra sentimentului global de risc (*Risk-On* vs. *Risk-Off*), impactul asupra piețelor emergente (EM) și presiunea exercitată asupra leului românesc (RON), prezentând datele într-un ecran dedicat în aplicația mobilă și trimițând automat un raport matinal pe canalul `#trading` la ora **08:00**.
 
@@ -85,11 +87,22 @@ Fiecare indicator este evaluat în raport cu modul în care mișcarea sa afectea
   - Altfel ➔ **⚪ NEUTRU**
 
 ### 4.2 Ponderile Categoriilor în Scorul Global
-$$\text{Scor Global} = 0.45 \times \text{Scor}_{\text{US Futures}} + 0.20 \times \text{Scor}_{\text{JP Futures}} + 0.15 \times \text{Scor}_{\text{JP Spot}} + 0.20 \times \text{Scor}_{\text{USD/JPY}}$$
+$$\text{Scor Global} = 0.35 \times \text{Scor}_{\text{US Futures}} + 0.20 \times \text{Scor}_{\text{EU Proxies}} + 0.20 \times \text{Scor}_{\text{USD/JPY}} + 0.15 \times \text{Scor}_{\text{JP Futures}} + 0.10 \times \text{Scor}_{\text{JP Spot}}$$
 
 - $\text{Scor} > +0.15$: **Risk-On (Pozitiv)**
 - $\text{Scor} < -0.15$: **Risk-Off (Negativ)**
 - $-0.15 \le \text{Scor} \le +0.15$: **Echilibru / Neutru**
+
+### 4.3 Integrarea iTick (Free Personal API Key) pentru Proxy-uri EU
+- **Serviciu backend:** `backend/src/services/itickService.ts`
+- **Variabilă de mediu:** `ITICK_API_TOKEN` (opțional `ITICK_BASE_URL`, implicit `https://api.itick.org`).
+- **Autentificare:** header HTTP `token: <ITICK_API_TOKEN>` și `accept: application/json`.
+- **Endpoint-uri utilizate:**
+  - `GET /indices/quote?region=EU&code=EUSTX50` (Euro Stoxx 50)
+  - `GET /indices/quote?region=DE&code=GER30` (DAX / GER30)
+- **Cache:** 45s în memorie (`ITICK_CACHE_TTL_MS`).
+- **Fallback automat:** dacă `ITICK_API_TOKEN` lipsește sau API-ul iTick returnează eroare, backend-ul preia automat datele de la Yahoo Finance (`^STOXX50E`, `^GDAXI`) și expune sursa reală (`itick` vs `yahoo`) în API, pe cardurile din aplicație și în raportul Discord.
+- **Documentație live în aplicație:** `GlobalSignalsScreen.tsx` include o secțiune colapsabilă **„Cum funcționează (Documentație live)”** alimentată direct din `categoryWeights` și `itickStatus` din răspunsul backend-ului.
 
 ---
 
@@ -108,7 +121,8 @@ $$\text{Scor Global} = 0.45 \times \text{Scor}_{\text{US Futures}} + 0.20 \times
 
 | Componentă | Cale Fișier | Rol |
 |---|---|---|
-| **Backend Service** | `backend/src/services/globalSignalsService.ts` | Preluare date, evaluare impact, formatare Discord, scheduler 08:00 |
+| **Backend Service** | `backend/src/services/globalSignalsService.ts` | Preluare date, evaluare impact (`invertedLogic`), proxy-uri EU, formatare Discord, scheduler 08:00 |
+| **iTick Service** | `backend/src/services/itickService.ts` | Client REST iTick (`ITICK_API_TOKEN`, cache 45s, parsare `/indices/quote` și `/future/quote`) |
 | **Backend Types** | `backend/src/types.ts` | Interfețe TypeScript (`GlobalMarketSignal`, `GlobalSignalsResult` etc.) |
 | **Backend API** | `backend/src/index.ts` | Rute `/api/global-signals`, pornire automată scheduler în `app.listen` |
 | **Mobile Types** | `mobile/src/api/types.ts` | Mirror tipuri TypeScript pentru aplicația mobilă |

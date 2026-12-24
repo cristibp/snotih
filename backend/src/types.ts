@@ -315,7 +315,7 @@ export interface MarketQuote {
   previousClose: number;
   currency: string;
   timestamp: number; // unix epoch ms
-  source: 'finnhub' | 'yahoo' | 'cached';
+  source: 'finnhub' | 'yahoo' | 'itick' | 'cached';
   cachedAt?: number;
   stale?: boolean;
   error?: string;
@@ -380,11 +380,13 @@ export interface WatchlistHistoryResponse {
 
 export type SignalImpact = 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
 
+export type GlobalSignalSource = 'yahoo' | 'finnhub' | 'itick' | 'cached';
+
 export interface GlobalMarketSignal {
   id: string;
   name: string;
   symbol: string;
-  category: 'US_FUTURES' | 'JP_FUTURES' | 'JP_SPOT' | 'FOREX';
+  category: 'US_FUTURES' | 'JP_FUTURES' | 'JP_SPOT' | 'EU_PROXIES' | 'FOREX';
   currentPrice: number;
   previousClose: number;
   change: number;
@@ -398,7 +400,7 @@ export interface GlobalMarketSignal {
   relevanceNote: string;
   isAvailable: boolean;
   lastUpdated: string;
-  source: 'yahoo' | 'finnhub' | 'cached';
+  source: GlobalSignalSource;
 }
 
 export interface CategorySentiment {
@@ -415,6 +417,15 @@ export interface GlobalSentiment {
   icon: string;
 }
 
+export interface GlobalItickStatus {
+  configured: boolean;
+  activeCount: number;
+  fallbackCount: number;
+  totalCount: number;
+  endpointPattern: string;
+  envVarName: string;
+}
+
 export interface GlobalSignalsResult {
   timestamp: string;
   evaluationDate: string;
@@ -422,8 +433,11 @@ export interface GlobalSignalsResult {
   signals: GlobalMarketSignal[];
   usMarketSentiment: CategorySentiment;
   jpMarketSentiment: CategorySentiment;
+  euMarketSentiment: CategorySentiment;
   forexSentiment: CategorySentiment;
   globalSentiment: GlobalSentiment;
+  itickStatus: GlobalItickStatus;
+  categoryWeights: Record<'US_FUTURES' | 'JP_FUTURES' | 'JP_SPOT' | 'EU_PROXIES' | 'FOREX', number>;
   summary: string;
   reasoning: string[];
 }

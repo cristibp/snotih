@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -30,6 +30,21 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
     checkSignalsOnly,
   } = useGlobalSignals(isActive);
   const isActionBusy = isSendingDiscord || isCheckingOnly;
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
+
+  const getSourceLabel = (source: GlobalMarketSignal['source']) => {
+    switch (source) {
+      case 'itick':
+        return 'iTick';
+      case 'finnhub':
+        return 'Finnhub';
+      case 'cached':
+        return 'Cache';
+      case 'yahoo':
+      default:
+        return 'Yahoo';
+    }
+  };
 
   const getImpactBadge = (impact: SignalImpact) => {
     switch (impact) {
@@ -100,7 +115,16 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
 
   const usSignals = data?.signals.filter((s) => s.category === 'US_FUTURES') || [];
   const jpSignals = data?.signals.filter((s) => s.category === 'JP_FUTURES' || s.category === 'JP_SPOT') || [];
+  const euSignals = data?.signals.filter((s) => s.category === 'EU_PROXIES') || [];
   const fxSignals = data?.signals.filter((s) => s.category === 'FOREX') || [];
+  const weights = data?.categoryWeights || {
+    US_FUTURES: 0.35,
+    JP_FUTURES: 0.15,
+    JP_SPOT: 0.10,
+    EU_PROXIES: 0.20,
+    FOREX: 0.20,
+  };
+  const itickStatus = data?.itickStatus;
 
   const renderSignalCard = (signal: GlobalMarketSignal) => {
     const badge = getImpactBadge(signal.impact);
@@ -139,9 +163,36 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
           </View>
         </View>
 
-        {/* Impact Badge */}
-        <View style={[styles.impactBadgeRow, { backgroundColor: badge.bg }]}>
-          <Text style={[styles.impactBadgeText, { color: badge.color }]}>{badge.label}</Text>
+        {/* Impact Badge + Source */}
+        <View style={styles.badgeLine}>
+          <View style={[styles.impactBadgeRow, { backgroundColor: badge.bg }]}>
+            <Text style={[styles.impactBadgeText, { color: badge.color }]}>{badge.label}</Text>
+          </View>
+          <View
+            style={[
+              styles.sourceBadge,
+              {
+                backgroundColor:
+                  signal.source === 'itick'
+                    ? isBlack ? 'rgba(99, 102, 241, 0.22)' : '#EEF2FF'
+                    : colors.segmentBackground,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.sourceBadgeText,
+                {
+                  color:
+                    signal.source === 'itick'
+                      ? isBlack ? '#C7D2FE' : '#4338CA'
+                      : colors.textMuted,
+                },
+              ]}
+            >
+              Sursă: {getSourceLabel(signal.source)}
+            </Text>
+          </View>
         </View>
 
         {/* Impact Label Description */}
@@ -169,7 +220,7 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
     >
       <Text style={[styles.title, { color: colors.text }]}>Semnale Piețe Globale</Text>
       <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-        Futures Americane & Asiatice, Bursa din Tokyo și Cursul USD/JPY (Pre-market)
+        Futures SUA & Japonia, Proxy-uri EU (iTick), Bursa din Tokyo și Cursul USD/JPY
       </Text>
 
       {/* Scheduler Alert Note */}
@@ -267,6 +318,97 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
         )}
       </View>
 
+      {/* In-App Live Documentation Section */}
+      <View
+        style={[
+          styles.docCard,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.cardBorder,
+            borderWidth: isBlack ? 1 : 0,
+          },
+        ]}
+      >
+        <TouchableOpacity
+          style={styles.docHeader}
+          onPress={() => setShowHowItWorks((prev) => !prev)}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.docTitle, { color: colors.text }]}>
+            🛠️ Cum funcționează (Documentație live)
+          </Text>
+          <Text style={[styles.docToggle, { color: colors.primary }]}>
+            {showHowItWorks ? 'Ascunde ▲' : 'Detalii ▼'}
+          </Text>
+        </TouchableOpacity>
+
+        <Text style={[styles.docIntro, { color: colors.textMuted }]}>
+          Secțiune actualizată direct din backend. Indică modul curent de calcul al scorului și integrarea iTick pentru proxy-urile europene.
+        </Text>
+
+        <View
+          style={[
+            styles.itickStatusPill,
+            {
+              backgroundColor: itickStatus?.configured
+                ? itickStatus.activeCount > 0
+                  ? isBlack ? 'rgba(16, 185, 129, 0.18)' : '#DCFCE7'
+                  : isBlack ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7'
+                : colors.segmentBackground,
+            },
+          ]}
+        >
+          <Text style={[styles.itickStatusText, { color: colors.text }]}>
+            {itickStatus?.configured
+              ? itickStatus.activeCount > 0
+                ? `🟢 iTick activ: ${itickStatus.activeCount}/${itickStatus.totalCount} proxy-uri EU live`
+                : `🟡 ITICK_API_TOKEN setat — fallback Yahoo activ (${itickStatus.fallbackCount}/${itickStatus.totalCount})`
+              : '⚪ ITICK_API_TOKEN neconfigurat — se folosește fallback Yahoo Finance (^STOXX50E, ^GDAXI)'}
+          </Text>
+        </View>
+
+        {showHowItWorks && (
+          <View style={styles.docBody}>
+            <Text style={[styles.docSubheading, { color: colors.text }]}>
+              1. iTick (Free Personal API Key) — Proxy-uri EU
+            </Text>
+            <Text style={[styles.docText, { color: colors.textMuted }]}>
+              • Cheia se citește din variabila de mediu{' '}
+              <Text style={[styles.boldText, { color: colors.text }]}>
+                {itickStatus?.envVarName || 'ITICK_API_TOKEN'}
+              </Text>{' '}
+              (header HTTP <Text style={styles.boldText}>token</Text>, base URL implicit{' '}
+              <Text style={styles.boldText}>https://api.itick.org</Text>).{'\n'}
+              • Endpoint REST utilizat:{' '}
+              <Text style={styles.boldText}>
+                {itickStatus?.endpointPattern || 'GET /indices/quote?region={EU|DE}&code={EUSTX50|GER30}'}
+              </Text>.{'\n'}
+              • Cache în memorie: 45s. Dacă token-ul lipsește sau iTick returnează eroare, se face automat fallback la Yahoo Finance (<Text style={styles.boldText}>^STOXX50E</Text>, <Text style={styles.boldText}>^GDAXI</Text>), iar sursa reală apare pe fiecare card.
+            </Text>
+
+            <Text style={[styles.docSubheading, { color: colors.text }]}>
+              2. Ponderi curente în scorul global (total 100%)
+            </Text>
+            <Text style={[styles.docText, { color: colors.textMuted }]}>
+              • Futures SUA (ES, NQ, YM): <Text style={[styles.boldText, { color: colors.text }]}>{Math.round(weights.US_FUTURES * 100)}%</Text>{'\n'}
+              • Proxy-uri EU (Euro Stoxx 50, DAX): <Text style={[styles.boldText, { color: colors.text }]}>{Math.round(weights.EU_PROXIES * 100)}%</Text>{'\n'}
+              • Forex USD/JPY: <Text style={[styles.boldText, { color: colors.text }]}>{Math.round(weights.FOREX * 100)}%</Text>{'\n'}
+              • Futures Japonia (NKD, 1321.T): <Text style={[styles.boldText, { color: colors.text }]}>{Math.round(weights.JP_FUTURES * 100)}%</Text>{'\n'}
+              • Spot Japonia (1306.T, ^N225): <Text style={[styles.boldText, { color: colors.text }]}>{Math.round(weights.JP_SPOT * 100)}%</Text>
+            </Text>
+
+            <Text style={[styles.docSubheading, { color: colors.text }]}>
+              3. Praguri de evaluare
+            </Text>
+            <Text style={[styles.docText, { color: colors.textMuted }]}>
+              • Futures & Indici (US, JP, EU): <Text style={styles.boldText}>≥ +0.25%</Text> Pozitiv, <Text style={styles.boldText}>≤ −0.25%</Text> Negativ (saturare la ±1.00%).{'\n'}
+              • Forex (USD/JPY): <Text style={styles.boldText}>≥ +0.15%</Text> Pozitiv (yen slab), <Text style={styles.boldText}>≤ −0.15%</Text> Negativ (yen puternic, saturare la ±0.50%).{'\n'}
+              • Scor global: <Text style={styles.boldText}>&gt; +0.15</Text> Risk-On, <Text style={styles.boldText}>&lt; −0.15</Text> Risk-Off, altfel Neutru.
+            </Text>
+          </View>
+        )}
+      </View>
+
       {/* Legend Card */}
       <View style={[styles.legendCard, { backgroundColor: colors.card, borderColor: colors.cardBorder, borderWidth: isBlack ? 1 : 0 }]}>
         <Text style={[styles.legendTitle, { color: colors.text }]}>📖 Ce înseamnă fiecare impact:</Text>
@@ -286,7 +428,7 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
           <View style={styles.legendTextCol}>
             <Text style={[styles.legendHeading, { color: isBlack ? '#9CA3AF' : '#4B5563' }]}>NEUTRU (Echilibru)</Text>
             <Text style={[styles.legendDesc, { color: colors.textMuted }]}>
-              Variații reduse (sub ±0.25%). Piețele sunt în consolidare sau în așteptarea datelor macroeconomice, fără impact direcțional clar.
+              Variații reduse (sub ±0.25% pentru futures/indici, sub ±0.15% pentru USD/JPY). Piețele sunt în consolidare sau în așteptarea datelor macroeconomice, fără impact direcțional clar.
             </Text>
           </View>
         </View>
@@ -320,7 +462,16 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
       </View>
       {jpSignals.map(renderSignalCard)}
 
-      {/* Category 3: Forex USD/JPY */}
+      {/* Category 3: EU Proxies (iTick) */}
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>🇪🇺 Proxy-uri Indici Europeni (iTick)</Text>
+        <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
+          Euro Stoxx 50 & DAX • {data?.euMarketSentiment?.description || 'Preluare prioritară iTick cu fallback Yahoo'}
+        </Text>
+      </View>
+      {euSignals.map(renderSignalCard)}
+
+      {/* Category 4: Forex USD/JPY */}
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>💱 Forex & Sentiment Valutar</Text>
         <Text style={[styles.sectionSubtitle, { color: colors.textMuted }]}>
@@ -598,7 +749,71 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 6,
     alignSelf: 'flex-start',
+  },
+  badgeLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 8,
+  },
+  sourceBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  sourceBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  docCard: {
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 16,
+  },
+  docHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  docTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    flex: 1,
+    paddingRight: 8,
+  },
+  docToggle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  docIntro: {
+    fontSize: 11,
+    lineHeight: 15,
+    marginBottom: 8,
+  },
+  itickStatusPill: {
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  itickStatusText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  docBody: {
+    marginTop: 10,
+    gap: 8,
+  },
+  docSubheading: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  docText: {
+    fontSize: 11,
+    lineHeight: 16,
   },
   impactBadgeText: {
     fontSize: 11,

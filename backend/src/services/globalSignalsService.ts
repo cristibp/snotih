@@ -1,21 +1,29 @@
 import axios from 'axios';
-import { GlobalMarketSignal, GlobalSignalsResult, SignalImpact } from '../types';
+import {
+  GlobalMarketSignal,
+  GlobalSignalsResult,
+  MarketQuote,
+  SignalImpact,
+} from '../types';
 import { getQuoteForSymbol } from './marketQuoteService';
+import { fetchItickQuote, isItickConfigured, ItickInstrumentSpec } from './itickService';
 import { getBucharestDateTime } from './intradayService';
 import { formatDiscordWebhookRequest } from './rsiService';
 import { normalizeDiscordWebhookUrl } from './webhookService';
 
-// ─── Configurare Indicatori (cele 8 repere cerute) ───
+// ─── Configurare Indicatori (10 repere: US, JP, EU via iTick, FX) ───
 
 interface SignalConfig {
   id: string;
   name: string;
   symbol: string;
-  category: 'US_FUTURES' | 'JP_FUTURES' | 'JP_SPOT' | 'FOREX';
+  category: 'US_FUTURES' | 'JP_FUTURES' | 'JP_SPOT' | 'EU_PROXIES' | 'FOREX';
   tradingHoursRO: string;
   description: string;
   relevanceNote: string;
   invertedLogic?: boolean;
+  itick?: ItickInstrumentSpec;
+  fallbackSymbol?: string;
 }
 
 const SIGNAL_CONFIGS: SignalConfig[] = [
@@ -97,6 +105,42 @@ const SIGNAL_CONFIGS: SignalConfig[] = [
       'Prețurile reale de tranzacționare la Tokyo. Rezultatul final al sesiunii spot dictează deschiderea burselor europene la ora 10:00 (ora RO).',
   },
   {
+    id: 'eurostoxx50_eu',
+    name: 'Euro Stoxx 50 (EU Proxy)',
+    symbol: 'EU:EUSTX50',
+    category: 'EU_PROXIES',
+    tradingHoursRO: '09:00 – 18:30 (iTick REST; fallback Yahoo ^STOXX50E)',
+    description:
+      'Indicele benchmark pentru cele mai mari 50 de companii din Zona Euro. Preluat prioritar prin iTick (Free Personal API Key) cu fallback automat la Yahoo Finance.',
+    relevanceNote:
+      'Cea mai directă punte spre deschiderea burselor europene și sentimentul regional CEE/RON. Dacă ITICK_API_TOKEN lipsește, se afișează cotația Yahoo (^STOXX50E).',
+    itick: {
+      assetType: 'indices',
+      region: 'EU',
+      code: 'EUSTX50',
+      currency: 'EUR',
+    },
+    fallbackSymbol: '^STOXX50E',
+  },
+  {
+    id: 'dax_eu',
+    name: 'DAX / GER30 (EU Proxy)',
+    symbol: 'DE:GER30',
+    category: 'EU_PROXIES',
+    tradingHoursRO: '10:00 – 18:30 (iTick REST; fallback Yahoo ^GDAXI)',
+    description:
+      'Indicele principal german (Germania fiind principalul partener comercial al României). Preluat prioritar prin iTick cu fallback automat la Yahoo Finance.',
+    relevanceNote:
+      'Reflectă apetitul industrial european și fluxurile de capital din Zona Euro către piețele emergente CEE.',
+    itick: {
+      assetType: 'indices',
+      region: 'DE',
+      code: 'GER30',
+      currency: 'EUR',
+    },
+    fallbackSymbol: '^GDAXI',
+  },
+  {
     id: 'usdjpy',
     name: 'Cursul USD/JPY (Dolar–Yen)',
     symbol: 'JPY=X',
@@ -127,18 +171,19 @@ const THRESHOLDS = {
   },
 };
 
-// ─── Ponderi pe Categorii ───
+// ─── Ponderi pe Categorii (total = 1.00) ───
 
-const CATEGORY_WEIGHTS: Record<string, number> = {
-  US_FUTURES: 0.45,
-  JP_FUTURES: 0.20,
-  JP_SPOT: 0.15,
+const CATEGORY_WEIGHTS: Record<'US_FUTURES' | 'JP_FUTURES' | 'JP_SPOT' | 'EU_PROXIES' | 'FOREX', number> = {
+  US_FUTURES: 0.35,
+  JP_FUTURES: 0.15,
+  JP_SPOT: 0.10,
+  EU_PROXIES: 0.20,
   FOREX: 0.20,
 };
 
 // ─── Funcții de Evaluare ───
 
-function evaluateSignalImpact(
+export function evaluateSignalImpact(
   changePercent: number,
   config: SignalConfig
 ): {
@@ -149,7 +194,7 @@ function evaluateSignalImpact(
 } {
   const isForex = config.category === 'FOREX';
   const thresholds = isForex ? THRESHOLDS.forex : THRESHOLDS.futures;
-  const effectiveChange = changePercent;
+  const effectiveChange = config.invertedLogic ? -changePercent : changePercent;
 
   let impact: SignalImpact = 'NEUTRAL';
   let impactScore = 0;
@@ -163,10 +208,13 @@ function evaluateSignalImpact(
     impactIcon = '🟢';
 
     if (config.category === 'FOREX') {
-      impactLabel = `Yenul se depreciază (${effectiveChange >= 0 ? '+' : ''}${effectiveChange.toFixed(2)}%), carry trade activ, semnal risk-on pentru piețele emergente.`;
+      impactLabel = `Yenul se depreciază (${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(2)}%), carry trade activ, semnal risk-on pentru piețele emergente.`;
+    } else if (config.category === 'EU_PROXIES') {
+      const strength = effectiveChange >= strongThreshold ? 'puternic ' : '';
+      impactLabel = `${config.name} cresc ${strength}(${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(2)}%), susținând apetitul de risc european și regional (CEE/RON).`;
     } else {
       const strength = effectiveChange >= strongThreshold ? 'puternic ' : '';
-      impactLabel = `${config.name} cresc ${strength}(${effectiveChange >= 0 ? '+' : ''}${effectiveChange.toFixed(2)}%), indicând optimism la ${config.category === 'US_FUTURES' ? 'deschiderea bursei americane' : 'piața japoneză'}.`;
+      impactLabel = `${config.name} cresc ${strength}(${changePercent >= 0 ? '+' : ''}${changePercent.toFixed(2)}%), indicând optimism la ${config.category === 'US_FUTURES' ? 'deschiderea bursei americane' : 'piața japoneză'}.`;
     }
   } else if (effectiveChange <= thresholds.negative) {
     impact = 'NEGATIVE';
@@ -175,10 +223,13 @@ function evaluateSignalImpact(
     impactIcon = '🔴';
 
     if (config.category === 'FOREX') {
-      impactLabel = `Yenul se apreciază (${effectiveChange.toFixed(2)}%), flight-to-safety activ, semnal risk-off — presiune pe piețele emergente.`;
+      impactLabel = `Yenul se apreciază (${changePercent.toFixed(2)}%), flight-to-safety activ, semnal risk-off — presiune pe piețele emergente.`;
+    } else if (config.category === 'EU_PROXIES') {
+      const strength = effectiveChange <= strongThreshold ? 'puternic ' : '';
+      impactLabel = `${config.name} scad ${strength}(${changePercent.toFixed(2)}%), semnalând prudență în Zona Euro și presiune posibilă pe CEE/RON.`;
     } else {
       const strength = effectiveChange <= strongThreshold ? 'puternic ' : '';
-      impactLabel = `${config.name} scad ${strength}(${effectiveChange.toFixed(2)}%), indicând prudență la ${config.category === 'US_FUTURES' ? 'deschiderea bursei americane' : 'piața japoneză'}.`;
+      impactLabel = `${config.name} scad ${strength}(${changePercent.toFixed(2)}%), indicând prudență la ${config.category === 'US_FUTURES' ? 'deschiderea bursei americane' : 'piața japoneză'}.`;
     }
   } else {
     impact = 'NEUTRAL';
@@ -195,27 +246,63 @@ function evaluateSignalImpact(
   return { impact, impactScore, impactIcon, impactLabel };
 }
 
+async function fetchSignalQuote(
+  config: SignalConfig
+): Promise<{ quote: MarketQuote | null; resolvedSymbol: string; error: string | null }> {
+  if (config.itick) {
+    const itickRes = await fetchItickQuote(config.itick, config.symbol);
+    if (itickRes.quote && itickRes.quote.price > 0) {
+      return { quote: itickRes.quote, resolvedSymbol: config.symbol, error: null };
+    }
+    if (config.fallbackSymbol) {
+      try {
+        const fbQuote = await getQuoteForSymbol(config.fallbackSymbol);
+        return {
+          quote: fbQuote,
+          resolvedSymbol: config.fallbackSymbol,
+          error: itickRes.error || null,
+        };
+      } catch (err: any) {
+        return {
+          quote: null,
+          resolvedSymbol: config.fallbackSymbol,
+          error: err?.message || itickRes.error || 'Eroare necunoscută',
+        };
+      }
+    }
+    return {
+      quote: null,
+      resolvedSymbol: config.symbol,
+      error: itickRes.error || 'Cotație iTick indisponibilă',
+    };
+  }
+
+  try {
+    const quote = await getQuoteForSymbol(config.symbol);
+    return { quote, resolvedSymbol: config.symbol, error: null };
+  } catch (err: any) {
+    return { quote: null, resolvedSymbol: config.symbol, error: err?.message || 'Eroare necunoscută' };
+  }
+}
+
 export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
   const now = new Date();
   const dtNow = getBucharestDateTime(now);
+  const itickConfigured = isItickConfigured();
 
   const quotePromises = SIGNAL_CONFIGS.map(async (config) => {
-    try {
-      const quote = await getQuoteForSymbol(config.symbol);
-      return { config, quote, error: null };
-    } catch (err: any) {
-      return { config, quote: null, error: err?.message || 'Eroare necunoscută' };
-    }
+    const fetched = await fetchSignalQuote(config);
+    return { config, ...fetched };
   });
 
   const results = await Promise.all(quotePromises);
 
-  const signals: GlobalMarketSignal[] = results.map(({ config, quote }) => {
+  const signals: GlobalMarketSignal[] = results.map(({ config, quote, resolvedSymbol }) => {
     if (!quote || quote.price <= 0 || quote.error) {
       return {
         id: config.id,
         name: config.name,
-        symbol: config.symbol,
+        symbol: resolvedSymbol,
         category: config.category,
         currentPrice: 0,
         previousClose: 0,
@@ -230,7 +317,7 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
         relevanceNote: config.relevanceNote,
         isAvailable: false,
         lastUpdated: now.toISOString(),
-        source: 'yahoo',
+        source: config.itick && itickConfigured ? 'itick' : 'yahoo',
       };
     }
 
@@ -239,7 +326,7 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
     return {
       id: config.id,
       name: config.name,
-      symbol: config.symbol,
+      symbol: resolvedSymbol,
       category: config.category,
       currentPrice: quote.price,
       previousClose: quote.previousClose,
@@ -295,11 +382,16 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
   const jpFuturesSignals = signals.filter((s) => s.category === 'JP_FUTURES');
   const jpSpotSignals = signals.filter((s) => s.category === 'JP_SPOT');
   const jpAllSignals = [...jpFuturesSignals, ...jpSpotSignals];
+  const euSignals = signals.filter((s) => s.category === 'EU_PROXIES');
   const fxSignals = signals.filter((s) => s.category === 'FOREX');
 
   const usMarketSentiment = computeCategoryScore(usSignals);
   const jpMarketSentiment = computeCategoryScore(jpAllSignals);
+  const euMarketSentiment = computeCategoryScore(euSignals);
   const forexSentiment = computeCategoryScore(fxSignals);
+
+  const itickActiveCount = euSignals.filter((s) => s.isAvailable && s.source === 'itick').length;
+  const itickFallbackCount = euSignals.filter((s) => s.isAvailable && s.source !== 'itick').length;
 
   const availableSignals = signals.filter((s) => s.isAvailable);
   let globalScore = 0;
@@ -389,6 +481,25 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
     }
   }
 
+  if (euSignals.some((s) => s.isAvailable)) {
+    const euAvail = euSignals.filter((s) => s.isAvailable);
+    const avgEu = euAvail.reduce((sum, s) => sum + s.changePercent, 0) / euAvail.length;
+    const sourceTag = itickActiveCount > 0 ? 'iTick' : 'Yahoo fallback';
+    if (euMarketSentiment.impact === 'POSITIVE') {
+      reasoning.push(
+        `Proxy-uri europene pe verde (${sourceTag}, medie ${avgEu >= 0 ? '+' : ''}${avgEu.toFixed(2)}%): Euro Stoxx 50 și DAX susțin apetitul de risc în Europa și CEE.`
+      );
+    } else if (euMarketSentiment.impact === 'NEGATIVE') {
+      reasoning.push(
+        `Proxy-uri europene pe roșu (${sourceTag}, medie ${avgEu.toFixed(2)}%): Euro Stoxx 50 și DAX semnalează presiune în Zona Euro și risc pentru monedele CEE.`
+      );
+    } else {
+      reasoning.push(
+        `Proxy-uri europene stabile (${sourceTag}, medie ${avgEu >= 0 ? '+' : ''}${avgEu.toFixed(2)}%): evoluție laterală pentru Euro Stoxx 50 și DAX.`
+      );
+    }
+  }
+
   const usdJpySignal = signals.find((s) => s.id === 'usdjpy');
   if (usdJpySignal && usdJpySignal.isAvailable) {
     if (usdJpySignal.impact === 'POSITIVE') {
@@ -422,6 +533,7 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
     signals,
     usMarketSentiment,
     jpMarketSentiment,
+    euMarketSentiment,
     forexSentiment,
     globalSentiment: {
       impact: globalImpact,
@@ -430,6 +542,15 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
       label: globalLabel,
       icon: globalIcon,
     },
+    itickStatus: {
+      configured: itickConfigured,
+      activeCount: itickActiveCount,
+      fallbackCount: itickFallbackCount,
+      totalCount: euSignals.length,
+      endpointPattern: 'GET /indices/quote?region={EU|DE}&code={EUSTX50|GER30}',
+      envVarName: 'ITICK_API_TOKEN',
+    },
+    categoryWeights: CATEGORY_WEIGHTS,
     summary,
     reasoning,
   };
@@ -460,6 +581,18 @@ export function formatGlobalSignalsDiscordSection(result: GlobalSignalsResult): 
     for (const s of jpSignals) {
       const sign = s.changePercent >= 0 ? '+' : '';
       section += `• **${s.name}** (\`${s.symbol}\`): \`${s.currentPrice.toFixed(2)}\` (\`${sign}${s.changePercent.toFixed(2)}%\`) ${s.impactIcon}\n`;
+    }
+    section += '\n';
+  }
+
+  const euSignals = result.signals.filter((s) => s.category === 'EU_PROXIES' && s.isAvailable);
+  if (euSignals.length > 0) {
+    const icon = result.euMarketSentiment.impact === 'POSITIVE' ? '🟢' : result.euMarketSentiment.impact === 'NEGATIVE' ? '🔴' : '⚪';
+    const srcNote = result.itickStatus.activeCount > 0 ? 'iTick' : 'Yahoo fallback';
+    section += `🇪🇺 **Proxy-uri Indici Europeni (${srcNote}):** ${icon}\n`;
+    for (const s of euSignals) {
+      const sign = s.changePercent >= 0 ? '+' : '';
+      section += `• **${s.name}** (\`${s.symbol}\`, ${s.source}): \`${s.currentPrice.toFixed(2)}\` (\`${sign}${s.changePercent.toFixed(2)}%\`) ${s.impactIcon}\n`;
     }
     section += '\n';
   }
@@ -536,6 +669,11 @@ export async function sendGlobalSignalsDiscordAlert(
           {
             name: '🇯🇵 Sentiment Japonia',
             value: `${result.jpMarketSentiment.impact === 'POSITIVE' ? '🟢 Pozitiv' : result.jpMarketSentiment.impact === 'NEGATIVE' ? '🔴 Negativ' : '⚪ Neutru'} (${result.jpMarketSentiment.description})`,
+            inline: false,
+          },
+          {
+            name: '🇪🇺 Proxy-uri EU (iTick / Fallback)',
+            value: `${result.euMarketSentiment.impact === 'POSITIVE' ? '🟢 Pozitiv' : result.euMarketSentiment.impact === 'NEGATIVE' ? '🔴 Negativ' : '⚪ Neutru'} (${result.euMarketSentiment.description})`,
             inline: false,
           },
           {
