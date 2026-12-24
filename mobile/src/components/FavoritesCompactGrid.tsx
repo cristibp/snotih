@@ -9,6 +9,7 @@ import {
 import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import { FavoriteList, MarketQuote } from '../api/types';
 import { formatPrice } from '../services/priceFormat';
+import { getMarketFlag } from '../services/marketFlag';
 import {
   ALL_LISTS_ID,
   BloombergSortMode,
@@ -228,7 +229,7 @@ export default function FavoritesCompactGrid({
         <View style={styles.colSymbolCell}>
           {isPinned ? <View style={styles.pinDot} /> : null}
           <Text style={[styles.symbolText, { color: colors.text }]} numberOfLines={1}>
-            {symbol}
+            {getMarketFlag(symbol, quote).flag} {symbol}
           </Text>
           {changeText ? (
             <Text

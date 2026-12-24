@@ -8,6 +8,7 @@ import { TouchableOpacity, View } from '../compat/layout';
 import Svg, { Path } from 'react-native-svg';
 import { CandlePoint, MarketQuote } from '../api/types';
 import { getPriceDecimals } from '../services/priceFormat';
+import { getMarketFlag } from '../services/marketFlag';
 import { useTheme } from '../theme/ThemeContext';
 import CompositeScoreButton from './CompositeScoreButton';
 
@@ -110,7 +111,7 @@ export default function FavoriteCard({
             style={[styles.symbolText, { color: colors.text }]}
             numberOfLines={1}
           >
-            {symbol}
+            {getMarketFlag(symbol, quote).flag} {symbol}
           </Text>
           <View style={[styles.sourceBadge, { backgroundColor: sourceBadgeColor }]}>
             <Text style={styles.sourceBadgeText}>{sourceBadge}</Text>

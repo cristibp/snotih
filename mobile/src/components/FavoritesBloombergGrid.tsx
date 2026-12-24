@@ -23,6 +23,7 @@ import Svg, {
 import { fetchWatchlistHistory } from '../api/client';
 import { CandlePoint, FavoriteList, MarketQuote } from '../api/types';
 import { getPriceDecimals } from '../services/priceFormat';
+import { getMarketFlag } from '../services/marketFlag';
 import {
   ALL_LISTS_ID,
   BloombergSortMode,
@@ -684,6 +685,7 @@ export default function FavoritesBloombergGrid({
 
     const isPinned = pinnedSet.has(symbol);
     const isSymbolRefreshing = Boolean(refreshingSymbols[symbol]);
+    const marketFlag = getMarketFlag(symbol, quote);
 
     return (
       <View
@@ -710,7 +712,7 @@ export default function FavoritesBloombergGrid({
                 accessibilityLabel={`Vizualizează detaliat ${symbol}`}
               >
                 <Text style={[styles.symbolText, { color: colors.text }]} numberOfLines={1}>
-                  {symbol}
+                  {marketFlag.flag} {symbol}
                 </Text>
               </TouchableOpacity>
               <Text
