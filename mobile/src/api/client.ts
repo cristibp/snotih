@@ -26,6 +26,8 @@ import {
   TriggerNotification,
   TriggerCheckSummary,
   TriggersConfigInfo,
+  SystemHealthResponse,
+  MacroCalendarResponse,
 } from './types';
 
 // Inlocuieste cu URL-ul real oferit de Render dupa deployment.
@@ -683,6 +685,29 @@ export async function fetchTriggerNotifications(sinceIso?: string): Promise<Trig
   }
   const data = (await response.json()) as { notifications: TriggerNotification[] };
   return data.notifications || [];
+}
+
+export async function fetchSystemHealth(): Promise<SystemHealthResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/system/health`);
+  if (!response.ok) {
+    throw new Error(`Eroare la preluarea stării sistemului (status ${response.status})`);
+  }
+  return (await response.json()) as SystemHealthResponse;
+}
+
+export async function fetchMacroCalendar(
+  symbols?: string[],
+  daysAhead: number = 45
+): Promise<MacroCalendarResponse> {
+  const params: string[] = [`days=${encodeURIComponent(String(daysAhead))}`];
+  if (symbols && symbols.length > 0) {
+    params.push(`symbols=${encodeURIComponent(symbols.join(','))}`);
+  }
+  const response = await fetch(`${API_BASE_URL}/api/calendar?${params.join('&')}`);
+  if (!response.ok) {
+    throw new Error(`Eroare la preluarea calendarului macro (status ${response.status})`);
+  }
+  return (await response.json()) as MacroCalendarResponse;
 }
 
 

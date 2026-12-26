@@ -1,4 +1,5 @@
 import { Octokit } from '@octokit/rest';
+import { recordSourceCache, recordSourceError, recordSourceSuccess } from './systemHealthService';
 import { FavoriteList, FavoriteListsFile } from '../types';
 
 // ─── Configuration ───
@@ -58,9 +59,11 @@ function normalizeSymbols(symbols: string[]): string[] {
 
 async function readListsFile(forceRefresh = false): Promise<{ data: FavoriteListsFile; sha: string }> {
   if (!forceRefresh && isCacheValid()) {
+    recordSourceCache('github', cache!.fetchedAt, CACHE_TTL_MS);
     return { data: cache!.data, sha: cache!.sha };
   }
 
+  const startedAt = Date.now();
   try {
     const response = await octokit.repos.getContent({
       owner: OWNER,
@@ -73,7 +76,13 @@ async function readListsFile(forceRefresh = false): Promise<{ data: FavoriteList
     const content = Buffer.from(file.content, 'base64').toString('utf-8');
     const data = JSON.parse(content) as FavoriteListsFile;
 
-    cache = { data, sha: file.sha, fetchedAt: Date.now() };
+    const nowMs = Date.now();
+    cache = { data, sha: file.sha, fetchedAt: nowMs };
+    recordSourceSuccess('github', {
+      cacheAt: nowMs,
+      cacheTtlMs: CACHE_TTL_MS,
+      latencyMs: nowMs - startedAt,
+    });
     return { data, sha: file.sha };
   } catch (err: any) {
     if (err.status === 404) {
@@ -85,6 +94,7 @@ async function readListsFile(forceRefresh = false): Promise<{ data: FavoriteList
       };
       return { data: empty, sha: '' };
     }
+    recordSourceError('github', err);
     throw err;
   }
 }

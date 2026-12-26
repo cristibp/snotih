@@ -12,6 +12,14 @@ import { fetchItickQuote, isItickConfigured, ItickInstrumentSpec } from './itick
 import { getBucharestDateTime } from './intradayService';
 import { formatDiscordWebhookRequest } from './rsiService';
 import { normalizeDiscordWebhookUrl } from './webhookService';
+import { formatCalendarDiscordSection, getMacroCalendar } from './macroCalendarService';
+import {
+  getNextBucharestRunIso,
+  recordSchedulerError,
+  recordSchedulerNextRun,
+  recordSchedulerStart,
+  recordSchedulerSuccess,
+} from './systemHealthService';
 
 // ─── Configurare Indicatori (10 repere: US, JP, EU via iTick, FX) ───
 
@@ -688,6 +696,29 @@ export async function sendGlobalSignalsDiscordAlert(
 
   try {
     const result = await evaluateGlobalSignals();
+    let calendarField: { name: string; value: string; inline: boolean } | null = null;
+    try {
+      const defaultSymbolsRaw = process.env.DEFAULT_RSI_SYMBOLS || '';
+      const defaultSymbols = defaultSymbolsRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const calendar = await getMacroCalendar(defaultSymbols, {
+        daysAhead: 30,
+        includeCorporate: defaultSymbols.length > 0,
+      });
+      const calValue = formatCalendarDiscordSection(calendar);
+      if (calValue) {
+        calendarField = {
+          name: '📅 Calendar & Evenimente',
+          value: calValue,
+          inline: false,
+        };
+      }
+    } catch (calErr: any) {
+      console.warn('[GlobalSignals] Nu s-a putut încărca calendarul pentru brief:', calErr?.message || calErr);
+    }
+
     let content = formatGlobalSignalsDiscordSection(result);
     if (content.length > 2000) {
       content = content.slice(0, 1996) + '...';
@@ -726,6 +757,7 @@ export async function sendGlobalSignalsDiscordAlert(
             value: `${result.forexSentiment.impact === 'POSITIVE' ? '🟢 Risk-On (Yen slab)' : result.forexSentiment.impact === 'NEGATIVE' ? '🔴 Risk-Off (Yen puternic)' : '⚪ Neutru'}`,
             inline: false,
           },
+          ...(calendarField ? [calendarField] : []),
         ],
         footer: {
           text: `Snotih Global Markets • Canal #trading • ${result.evaluationDate} ${result.evaluationTime}`,
@@ -768,6 +800,7 @@ export function startGlobalSignalsScheduler(): void {
     return;
   }
 
+  recordSchedulerNextRun('global_signals_brief', getNextBucharestRunIso(8, 0, { weekdaysOnly: false }));
   console.log('[GlobalSignalsScheduler] Scheduler pornit: trimitere automată raport la 08:00 dimineața pe canalul #trading.');
 
   schedulerIntervalId = setInterval(async () => {
@@ -779,10 +812,21 @@ export function startGlobalSignalsScheduler(): void {
         if (lastExecutedDate !== dt.dateStr) {
           lastExecutedDate = dt.dateStr;
           console.log(`[GlobalSignalsScheduler] Este ora 08:00 în București (${dt.dateStr}). Trimitere raport automat pe #trading...`);
-          await sendGlobalSignalsDiscordAlert();
+          recordSchedulerStart('global_signals_brief');
+          const res = await sendGlobalSignalsDiscordAlert();
+          const nextRunAt = getNextBucharestRunIso(8, 0, { weekdaysOnly: false, now: new Date(Date.now() + 120_000) });
+          if (res.success) {
+            recordSchedulerSuccess('global_signals_brief', {
+              nextRunAt,
+              result: `Discord OK (${res.status ?? 200})`,
+            });
+          } else {
+            recordSchedulerError('global_signals_brief', res.error || 'Eroare Discord', { nextRunAt });
+          }
         }
       }
     } catch (err: any) {
+      recordSchedulerError('global_signals_brief', err);
       console.error('[GlobalSignalsScheduler] Eroare în ciclul scheduler-ului:', err?.message || err);
     }
   }, 25000);

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { watchlistConfig } from '../config/watchlistConfig';
+import { recordSourceError, recordSourceSuccess } from './systemHealthService';
 
 // ─── Types ─────────────────────────────────────────────────────────────
 
@@ -88,8 +89,13 @@ async function fetchMarketEvents(symbol: string): Promise<MarketEventsResponse> 
     };
 
     cache.set(symbol, { data, expiresAt: now + CACHE_TTL_MS });
+    recordSourceSuccess('yahoo', {
+      cacheAt: now,
+      latencyMs: Date.now() - now,
+    });
     return data;
   } catch (err: any) {
+    recordSourceError('yahoo', err, { degraded: true });
     console.warn(`[marketEventsService] Error fetching events for ${symbol}:`, err?.message || err);
 
     // Return empty on error but cache briefly to avoid hammering

@@ -1,5 +1,11 @@
 import axios from 'axios';
 import { MarketQuote } from '../types';
+import {
+  recordSourceCache,
+  recordSourceError,
+  recordSourceSuccess,
+  recordSourceUnconfigured,
+} from './systemHealthService';
 
 const DEFAULT_ITICK_BASE_URL = 'https://api.itick.org';
 const DEFAULT_CACHE_TTL_MS = 45_000;
@@ -119,6 +125,7 @@ export async function fetchItickQuote(
 ): Promise<ItickQuoteResponse> {
   const token = getItickApiToken();
   if (!token) {
+    recordSourceUnconfigured('itick', 'ITICK_API_TOKEN neconfigurat (fallback Yahoo)');
     return {
       quote: null,
       configured: false,
@@ -130,12 +137,14 @@ export async function fetchItickQuote(
   const ttlMs = parseInt(process.env.ITICK_CACHE_TTL_MS || String(DEFAULT_CACHE_TTL_MS), 10);
   const cached = itickCache.get(key);
   if (cached && Date.now() - cached.cachedAt < ttlMs) {
+    recordSourceCache('itick', cached.cachedAt, ttlMs);
     return { quote: cached.quote, configured: true };
   }
 
   const baseUrl = getItickBaseUrl();
   const url = `${baseUrl}/${spec.assetType}/quote`;
   const symbolLabel = displaySymbol || `${spec.region}:${spec.code}`;
+  const startedAt = Date.now();
 
   try {
     const res = await axios.get(url, {
@@ -156,18 +165,27 @@ export async function fetchItickQuote(
         typeof res.data?.msg === 'string' && res.data.msg.trim()
           ? res.data.msg
           : 'Răspuns invalid sau cotație lipsă de la iTick.';
+      recordSourceError('itick', apiMsg, { degraded: true });
       return { quote: null, configured: true, error: apiMsg };
     }
 
-    itickCache.set(key, { quote, cachedAt: Date.now() });
+    const nowMs = Date.now();
+    itickCache.set(key, { quote, cachedAt: nowMs });
+    recordSourceSuccess('itick', {
+      cacheAt: nowMs,
+      cacheTtlMs: ttlMs,
+      latencyMs: nowMs - startedAt,
+    });
     return { quote, configured: true };
   } catch (err: any) {
     const status = err?.response?.status;
     const msg = err?.response?.data?.msg || err?.message || 'Eroare necunoscută iTick';
+    const fullErr = status ? `iTick HTTP ${status}: ${msg}` : String(msg);
+    recordSourceError('itick', fullErr, { degraded: true });
     return {
       quote: null,
       configured: true,
-      error: status ? `iTick HTTP ${status}: ${msg}` : String(msg),
+      error: fullErr,
     };
   }
 }

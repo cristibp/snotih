@@ -21,7 +21,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 import { fetchWatchlistHistory } from '../api/client';
-import { CandlePoint, FavoriteList, MarketQuote } from '../api/types';
+import { CandlePoint, FavoriteList, MarketEvent, MarketQuote } from '../api/types';
 import { getPriceDecimals } from '../services/priceFormat';
 import { getMarketFlag } from '../services/marketFlag';
 import {
@@ -151,6 +151,7 @@ interface MiniChartData {
   symbol: string;
   candles: CandlePoint[];
   previousClose?: number;
+  events?: MarketEvent[];
   isLoading: boolean;
   error?: string;
 }
@@ -424,6 +425,7 @@ export default function FavoritesBloombergGrid({
               symbol,
               candles: histRes.candles || [],
               previousClose: histRes.previousClose,
+              events: histRes.events || [],
               isLoading: false,
             },
           }));
@@ -468,6 +470,7 @@ export default function FavoritesBloombergGrid({
             symbol: sym,
             candles: res.candles || [],
             previousClose: res.previousClose,
+            events: res.events || [],
             isLoading: false,
           };
         } catch (err: any) {
@@ -952,6 +955,59 @@ export default function FavoritesBloombergGrid({
 
                 {/* Area fill sub curba */}
                 <Path d={areaPath} fill={`url(#grad-${symbol})`} />
+
+                {/* Markere verticale Ex-Dividend (amber) & Earnings (violet) */}
+                {(selectedTf === '1M' || selectedTf === '1Y') &&
+                  hist?.events &&
+                  hist.events.length > 0 &&
+                  candles.length >= 2 &&
+                  (() => {
+                    const firstTs = candles[0].timestamp;
+                    const lastTs = candles[candles.length - 1].timestamp;
+                    const spanTs = Math.max(1, lastTs - firstTs);
+                    const markers = hist.events
+                      .map((ev) => {
+                        const evTs = Date.parse(`${ev.date}T12:00:00Z`);
+                        if (!Number.isFinite(evTs) || evTs < firstTs || evTs > lastTs) return null;
+                        const x = padL + ((evTs - firstTs) / spanTs) * plotW;
+                        const isDiv = ev.type === 'dividend';
+                        return {
+                          key: `${ev.type}-${ev.date}`,
+                          x,
+                          color: isDiv ? '#F59E0B' : '#8B5CF6',
+                          badge: isDiv ? 'D' : 'E',
+                          label: ev.label,
+                        };
+                      })
+                      .filter((m): m is NonNullable<typeof m> => m !== null)
+                      .slice(0, 8);
+
+                    return markers.map((m) => (
+                      <G key={m.key}>
+                        <Line
+                          x1={m.x}
+                          y1={padT + 2}
+                          x2={m.x}
+                          y2={padT + plotH}
+                          stroke={m.color}
+                          strokeWidth={1}
+                          strokeDasharray="2,2"
+                          opacity={0.75}
+                        />
+                        <Circle cx={m.x} cy={padT + 5} r={4.5} fill={m.color} opacity={0.95} />
+                        <SvgText
+                          x={m.x}
+                          y={padT + 7.5}
+                          fill="#FFFFFF"
+                          fontSize="6"
+                          fontWeight="800"
+                          textAnchor="middle"
+                        >
+                          {m.badge}
+                        </SvgText>
+                      </G>
+                    ));
+                  })()}
 
                 {/* Linia de pret evolutie */}
                 <Path

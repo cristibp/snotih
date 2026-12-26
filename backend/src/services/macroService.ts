@@ -2,6 +2,7 @@ import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
 import { defaultMacroConfig, MacroConfig } from '../config/macroConfig';
+import { recordSourceCache, recordSourceError, recordSourceSuccess } from './systemHealthService';
 import {
   RecessionRegime,
   YieldCurveObservation,
@@ -249,6 +250,7 @@ export async function getYieldCurveStatus(
 
   // 1. Verificare cache valid in memorie
   if (!forceRefresh && inMemoryCache && now - inMemoryCache.timestamp < config.cacheTtlMs) {
+    recordSourceCache('fred', inMemoryCache.timestamp, config.cacheTtlMs);
     const cachedData = { ...inMemoryCache.data, cached: true };
     if (historyDays && historyDays > 0) {
       cachedData.history = inMemoryCache.data.history.slice(-historyDays);
@@ -268,14 +270,22 @@ export async function getYieldCurveStatus(
 
   // 3. Lansam calculul
   fetchPromise = (async () => {
+    const startedAt = Date.now();
     try {
       const freshData = await computeYieldCurveStatus(config);
+      const finishedAt = Date.now();
       inMemoryCache = {
         data: freshData,
-        timestamp: Date.now(),
+        timestamp: finishedAt,
       };
+      recordSourceSuccess('fred', {
+        cacheAt: finishedAt,
+        cacheTtlMs: config.cacheTtlMs,
+        latencyMs: finishedAt - startedAt,
+      });
       return freshData;
     } catch (err: any) {
+      recordSourceError('fred', err, { degraded: Boolean(inMemoryCache) });
       console.error('[macroService] Eroare la actualizarea datelor de la FRED:', err?.message || err);
 
       // Fallback 1: cache-ul in memorie daca exista

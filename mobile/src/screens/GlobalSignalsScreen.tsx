@@ -14,6 +14,7 @@ import {
   SignalImpact,
 } from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
+import MacroCalendarPanel from '../components/MacroCalendarPanel';
 import buildInfo from '../constants/buildInfo.json';
 
 function formatCountdownRo(msRemaining: number): string {
@@ -499,6 +500,9 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
           </View>
         )}
       </View>
+
+      {/* Unified Events & Macro Calendar Panel */}
+      <MacroCalendarPanel isActive={isActive} />
 
       {/* In-App Live Documentation Section */}
       <View

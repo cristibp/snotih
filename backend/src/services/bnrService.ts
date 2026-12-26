@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { XMLParser } from 'fast-xml-parser';
 import { readRates, readHistory } from './rateStore';
+import { recordSourceError, recordSourceSuccess } from './systemHealthService';
 
 const BNR_PRIMARY_URL = 'https://curs.bnr.ro/nbrfxrates.xml';
 const BNR_FALLBACK_URL = 'https://bnr.batusel-cristian-a1b.workers.dev';
@@ -16,6 +17,7 @@ const HTTP_HEADERS = {
  */
 export async function fetchBnrEurRonDetails(): Promise<{ rate: number; date: string }> {
   let responseData: string;
+  const startedAt = Date.now();
 
   try {
     try {
@@ -62,8 +64,13 @@ export async function fetchBnrEurRonDetails(): Promise<{ rate: number; date: str
       throw new Error('Valoarea cursului EUR nu a putut fi interpretata ca numar');
     }
 
+    recordSourceSuccess('bnr', {
+      latencyMs: Date.now() - startedAt,
+      cacheTtlMs: 24 * 60 * 60 * 1000,
+    });
     return { rate: value, date: bnrDate };
   } catch (err: any) {
+    recordSourceError('bnr', err, { degraded: true });
     console.warn('[BNR] Preluarea BNR EUR/RON a esuat din sursele HTTP:', err?.message || err);
     const cachedRates = readRates();
     if (cachedRates?.eurRonBnr) {
@@ -166,6 +173,7 @@ export async function fetchBnrHistoricalYear(year: number): Promise<DatedBnrRate
   const fallbackUrl = `https://www.bnr.ro/files/xml/years/nbrfxrates${year}.xml`;
 
   let responseData: string;
+  const startedAt = Date.now();
 
   try {
     const response = await axios.get<string>(primaryUrl, {

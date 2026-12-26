@@ -660,6 +660,111 @@ export interface CentralBankInfo {
   inflationLastPeriod?: string;
 }
 
+// ─── System Health & Scheduler Dashboard ───
+
+export type DataSourceId =
+  | 'yahoo'
+  | 'itick'
+  | 'bnr'
+  | 'fred'
+  | 'bis'
+  | 'sec_edgar'
+  | 'github';
+
+export type DataSourceStatus = 'ok' | 'degraded' | 'error' | 'unknown' | 'unconfigured';
+
+export interface DataSourceHealth {
+  id: DataSourceId;
+  name: string;
+  description: string;
+  status: DataSourceStatus;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastError: string | null;
+  lastCacheAt: string | null;
+  cacheAgeSeconds: number | null;
+  cacheTtlSeconds: number | null;
+  lastLatencyMs: number | null;
+  hitCount: number;
+  errorCount: number;
+}
+
+export type SchedulerId =
+  | 'triggers_check'
+  | 'global_signals_brief'
+  | 'bnr_daily_fetch';
+
+export type SchedulerStatus = 'idle' | 'running' | 'ok' | 'error';
+
+export interface SchedulerHealth {
+  id: SchedulerId;
+  name: string;
+  scheduleLabel: string;
+  status: SchedulerStatus;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  lastDurationMs: number | null;
+  lastResult: string | null;
+  lastError: string | null;
+  runCount: number;
+  errorCount: number;
+}
+
+export interface SystemHealthResponse {
+  serverTime: string;
+  uptimeSeconds: number;
+  sources: DataSourceHealth[];
+  schedulers: SchedulerHealth[];
+}
+
+// ─── Unified Events & Macro Calendar ───
+
+export type CalendarEventType = 'dividend' | 'earnings' | 'central_bank' | 'cpi' | 'nfp';
+
+export interface CalendarCountdownItem {
+  key: 'cpi' | 'nfp' | 'bnr' | 'ecb' | 'fed';
+  label: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  daysUntil: number;
+  timeRo?: string;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  type: CalendarEventType;
+  date: string; // YYYY-MM-DD
+  daysUntil: number;
+  title: string;
+  symbol?: string;
+  bank?: string;
+  timeRo?: string;
+  detail?: string;
+  amount?: number;
+  currency?: string;
+}
+
+export interface MacroCalendarResponse {
+  generatedAt: string;
+  today: string;
+  daysAhead: number;
+  countdowns: CalendarCountdownItem[];
+  events: CalendarEventItem[];
+}
+
+export interface CentralBankInfo {
+  code: CentralBankCode;
+  shortName: string;
+  name: string;
+  currency: string;
+  color: string;
+  currentRate: number;
+  lastDate: string;
+  change12mBps: number;
+  inflationAvg12m?: number;
+  inflationLastPeriod?: string;
+}
+
 export interface CentralBankHistoryPoint {
   date: string;
   rates: Record<CentralBankCode, number>;

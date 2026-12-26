@@ -12,6 +12,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useDevice } from '../context/DeviceContext';
 import { DeviceOverride } from '../services/deviceDetection';
 import { getAuthHeaders } from '../services/authStorage';
+import SystemHealthPanel from '../components/SystemHealthPanel';
 
 export interface DeviceSessionItem {
   id: string;
@@ -411,20 +412,22 @@ export default function SettingsScreen({ currentUserEmail }: Props) {
         </TouchableOpacity>
       </View>
 
-      {loading ? (
-        <ActivityIndicator style={{ marginTop: 24 }} />
-      ) : filtered.length === 0 ? (
-        <View style={styles.empty}>
-          <Text style={styles.emptyText}>Nu s-au găsit sesiuni active.</Text>
-        </View>
-      ) : (
-        <FlatList
-          data={filtered}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
-          contentContainerStyle={{ paddingBottom: 20 }}
-        />
-      )}
+      <FlatList
+        data={loading ? [] : filtered}
+        keyExtractor={(item) => item.id}
+        renderItem={renderItem}
+        contentContainerStyle={{ paddingBottom: 20 }}
+        ListHeaderComponent={<SystemHealthPanel />}
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator style={{ marginTop: 24 }} />
+          ) : (
+            <View style={styles.empty}>
+              <Text style={styles.emptyText}>Nu s-au găsit sesiuni active.</Text>
+            </View>
+          )
+        }
+      />
     </View>
   );
 }

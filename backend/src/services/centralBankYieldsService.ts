@@ -8,6 +8,7 @@ import {
   CentralBankInfo,
   CentralBankYieldsResponse,
 } from '../types';
+import { recordSourceCache, recordSourceError, recordSourceSuccess } from './systemHealthService';
 
 const DATA_DIR = path.join(__dirname, '..', '..', 'data');
 const SNAPSHOT_FILE = path.join(DATA_DIR, 'central-bank-yields-cache.json');
@@ -719,6 +720,7 @@ export async function getCentralBankYields(
     inMemoryCache.data.months === months &&
     now - inMemoryCache.timestamp < CACHE_TTL_MS
   ) {
+    recordSourceCache('bis', inMemoryCache.timestamp, CACHE_TTL_MS);
     return {
       ...inMemoryCache.data,
       cached: true,
@@ -734,25 +736,40 @@ export async function getCentralBankYields(
   }
 
   fetchPromise = (async () => {
+    const startedAt = Date.now();
     try {
       const fresh = await fetchCentralBankYieldsFromBis(months);
+      const finishedAt = Date.now();
       inMemoryCache = {
         data: fresh,
-        timestamp: Date.now(),
+        timestamp: finishedAt,
       };
+      recordSourceSuccess('bis', {
+        cacheAt: finishedAt,
+        cacheTtlMs: CACHE_TTL_MS,
+        latencyMs: finishedAt - startedAt,
+      });
       return fresh;
     } catch (bisErr: any) {
+      recordSourceError('bis', bisErr, { degraded: true });
       console.error('[centralBankYieldsService] Eroare la preluarea ratelor BIS:', bisErr?.message || bisErr);
 
       try {
         console.warn('[centralBankYieldsService] Se trece pe fallback FRED...');
+        const fredStart = Date.now();
         const fredData = await fetchCentralBankYieldsFromFred(months);
+        recordSourceSuccess('fred', {
+          cacheAt: Date.now(),
+          cacheTtlMs: CACHE_TTL_MS,
+          latencyMs: Date.now() - fredStart,
+        });
         inMemoryCache = {
           data: fredData,
           timestamp: Date.now() - CACHE_TTL_MS + 15 * 60 * 1000, // reincearca BIS dupa 15 min
         };
         return fredData;
       } catch (fredErr: any) {
+        recordSourceError('fred', fredErr, { degraded: Boolean(inMemoryCache) });
         console.error('[centralBankYieldsService] Eroare și la fallback FRED:', fredErr?.message || fredErr);
 
         if (inMemoryCache) {

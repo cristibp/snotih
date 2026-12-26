@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { watchlistConfig } from '../config/watchlistConfig';
 import { calculateRSI } from './rsiService';
+import { recordSourceCache, recordSourceError, recordSourceSuccess } from './systemHealthService';
 
 const YAHOO_HEADERS = {
   'User-Agent':
@@ -582,21 +583,34 @@ async function fetchSecDataForTicker(
   const now = Date.now();
   const cached = secFactsCache.get(match.cik);
   if (!forceRefresh && cached && now < cached.expiresAt) {
+    recordSourceCache('sec_edgar', cached.expiresAt - SEC_FACTS_CACHE_TTL_MS, SEC_FACTS_CACHE_TTL_MS);
     return { cik: match.cik, title: match.title, facts: cached.facts, submissions: cached.submissions };
   }
 
-  const [factsRes, submissionsRes] = await Promise.all([
-    axios.get<SecCompanyFacts>(`https://data.sec.gov/api/xbrl/companyfacts/CIK${match.cik}.json`, {
-      timeout: watchlistConfig.httpTimeoutMs + 6000,
-      headers: SEC_HEADERS,
-    }),
-    axios
-      .get<SecSubmissions>(`https://data.sec.gov/submissions/CIK${match.cik}.json`, {
-        timeout: watchlistConfig.httpTimeoutMs + 4000,
+  let factsRes;
+  let submissionsRes;
+  try {
+    [factsRes, submissionsRes] = await Promise.all([
+      axios.get<SecCompanyFacts>(`https://data.sec.gov/api/xbrl/companyfacts/CIK${match.cik}.json`, {
+        timeout: watchlistConfig.httpTimeoutMs + 6000,
         headers: SEC_HEADERS,
-      })
-      .catch(() => null),
-  ]);
+      }),
+      axios
+        .get<SecSubmissions>(`https://data.sec.gov/submissions/CIK${match.cik}.json`, {
+          timeout: watchlistConfig.httpTimeoutMs + 4000,
+          headers: SEC_HEADERS,
+        })
+        .catch(() => null),
+    ]);
+    recordSourceSuccess('sec_edgar', {
+      cacheAt: Date.now(),
+      cacheTtlMs: SEC_FACTS_CACHE_TTL_MS,
+      latencyMs: Date.now() - now,
+    });
+  } catch (secErr) {
+    recordSourceError('sec_edgar', secErr, { degraded: true });
+    throw secErr;
+  }
 
   const facts = factsRes.data;
   const submissions = submissionsRes?.data || null;

@@ -46,6 +46,15 @@ import { fetchWatchlistCandles } from './services/marketHistoryService';
 import { fetchWatchlistVolumeSummary } from './services/marketVolumeService';
 import { getMarketEvents } from './services/marketEventsService';
 import { getCompositeScore } from './services/compositeScoreService';
+import { getMacroCalendar } from './services/macroCalendarService';
+import {
+  getNextBucharestRunIso,
+  getSystemHealthSnapshot,
+  recordSchedulerError,
+  recordSchedulerNextRun,
+  recordSchedulerStart,
+  recordSchedulerSuccess,
+} from './services/systemHealthService';
 import {
   evaluateGlobalSignals,
   sendGlobalSignalsDiscordAlert,
@@ -1039,45 +1048,61 @@ app.get('/api/backfill-10-years', async (req, res) => {
 
 
 export async function fetchAndSaveRates() {
-  const [bnrDetails, eurUsdYahoo] = await Promise.all([
-    fetchBnrEurRonDetails(),
-    fetchEurUsd(),
-  ]);
-  const ronEurQuote = await fetchRonEurTradingView(bnrDetails.rate);
+  recordSchedulerStart('bnr_daily_fetch');
+  const fetchStartedAt = Date.now();
+  try {
+    const [bnrDetails, eurUsdYahoo] = await Promise.all([
+      fetchBnrEurRonDetails(),
+      fetchEurUsd(),
+    ]);
+    const ronEurQuote = await fetchRonEurTradingView(bnrDetails.rate);
 
-  const eurRonBnr = bnrDetails.rate;
-  // BNR nu actualizeaza cursul in weekend, pastrandu-l pe cel de vineri.
-  // Folosim data oficiala furnizata de BNR pentru a evita crearea de intrari false de weekend in istoric.
-  const rateDate = bnrDetails.date || new Date().toISOString().split('T')[0];
-  const newRates: ExchangeRates = {
-    date: rateDate,
-    eurRonBnr,
-    eurUsdYahoo,
-    ...(ronEurQuote.source === 'tradingview' && ronEurQuote.ronEur > 0
-      ? { ronEurTradingView: ronEurQuote.ronEur }
-      : {}),
-    fetchedAt: new Date().toISOString(),
-  };
+    const eurRonBnr = bnrDetails.rate;
+    // BNR nu actualizeaza cursul in weekend, pastrandu-l pe cel de vineri.
+    // Folosim data oficiala furnizata de BNR pentru a evita crearea de intrari false de weekend in istoric.
+    const rateDate = bnrDetails.date || new Date().toISOString().split('T')[0];
+    const newRates: ExchangeRates = {
+      date: rateDate,
+      eurRonBnr,
+      eurUsdYahoo,
+      ...(ronEurQuote.source === 'tradingview' && ronEurQuote.ronEur > 0
+        ? { ronEurTradingView: ronEurQuote.ronEur }
+        : {}),
+      fetchedAt: new Date().toISOString(),
+    };
 
-  writeRates(newRates);
+    writeRates(newRates);
 
-  // Daca luna curenta nu are inca niciun istoric (ex: prima rulare dintr-o
-  // luna noua), completam automat zilele anterioare din arhiva BNR/Frankfurter.
-  await backfillCurrentMonthIfNeeded();
+    // Daca luna curenta nu are inca niciun istoric (ex: prima rulare dintr-o
+    // luna noua), completam automat zilele anterioare din arhiva BNR/Frankfurter.
+    await backfillCurrentMonthIfNeeded();
 
-  const history = appendHistory(newRates);
-  const monthlyStats = computeMonthlyStats(history);
-  writeMonthlyStats(monthlyStats);
+    const history = appendHistory(newRates);
+    const monthlyStats = computeMonthlyStats(history);
+    writeMonthlyStats(monthlyStats);
 
-  //const tokens = readTokens();
-  //let notified = 0;
+    recordSchedulerSuccess('bnr_daily_fetch', {
+      durationMs: Date.now() - fetchStartedAt,
+      nextRunAt: getNextBucharestRunIso(13, 0, { weekdaysOnly: true }),
+      result: `EUR/RON ${eurRonBnr.toFixed(4)} (${rateDate})`,
+    });
 
-  //if (tokens.length > 0) {
-  const message = `Curs nou disponibil! EUR/RON: ${eurRonBnr.toFixed(4)} | EUR/USD: ${eurUsdYahoo.toFixed(4)}`;
-  //await sendPushToAll(tokens, message);
-  //notified = tokens.length;
-  //}
-  return newRates;
+    //const tokens = readTokens();
+    //let notified = 0;
+
+    //if (tokens.length > 0) {
+    const message = `Curs nou disponibil! EUR/RON: ${eurRonBnr.toFixed(4)} | EUR/USD: ${eurUsdYahoo.toFixed(4)}`;
+    //await sendPushToAll(tokens, message);
+    //notified = tokens.length;
+    //}
+    return newRates;
+  } catch (err) {
+    recordSchedulerError('bnr_daily_fetch', err, {
+      durationMs: Date.now() - fetchStartedAt,
+      nextRunAt: getNextBucharestRunIso(13, 0, { weekdaysOnly: true }),
+    });
+    throw err;
+  }
 }
 
 /**
@@ -1870,9 +1895,64 @@ app.get('/api/cron/triggers', async (req, res) => {
   }
 });
 
+/**
+ * GET /api/system/health
+ * Returnează starea surselor de date (Yahoo, iTick, BNR, FRED, BIS, SEC EDGAR, GitHub)
+ * și statusul scheduler-elor (10m trigger check, 08:00 Global Signals, 13:00 BNR fetch).
+ */
+app.get('/api/system/health', (_req, res) => {
+  return res.json(getSystemHealthSnapshot());
+});
+
+/**
+ * GET /api/calendar?symbols=AAPL,NVDA&days=45&corporate=true
+ * Returnează calendarul unificat: decizii bănci centrale (BNR, BCE, Fed),
+ * countdown-uri CPI/NFP și date viitoare ex-dividend/earnings.
+ */
+app.get('/api/calendar', async (req, res) => {
+  try {
+    const rawSymbols = typeof req.query.symbols === 'string' ? req.query.symbols : '';
+    const daysRaw = typeof req.query.days === 'string' ? parseInt(req.query.days, 10) : 45;
+    const daysAhead = Number.isFinite(daysRaw) ? daysRaw : 45;
+    const includeCorporate = req.query.corporate !== 'false';
+
+    let symbols = rawSymbols
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+
+    if (symbols.length === 0 && includeCorporate) {
+      try {
+        const listsFile = await getAllLists(false);
+        const defaultList =
+          listsFile.lists.find((l) => l.id === listsFile.defaultListId) || listsFile.lists[0];
+        if (defaultList?.symbols?.length) {
+          symbols = defaultList.symbols.slice(0, 15);
+        }
+      } catch {
+        // Fallback to DEFAULT_RSI_SYMBOLS if GitHub is unavailable
+      }
+      if (symbols.length === 0) {
+        symbols = (process.env.DEFAULT_RSI_SYMBOLS || '')
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean);
+      }
+    }
+
+    const calendar = await getMacroCalendar(symbols, { daysAhead, includeCorporate });
+    return res.json(calendar);
+  } catch (err: any) {
+    console.error('Eroare la GET /api/calendar:', err);
+    return res.status(500).json({ error: err?.message || String(err) });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Serverul ruleaza pe portul ${PORT}`);
   console.log(`[Auth] emailRoleStore loaded. Google OAuth PKCE: ON`);
+
+  recordSchedulerNextRun('bnr_daily_fetch', getNextBucharestRunIso(13, 0, { weekdaysOnly: true }));
 
   // Pornim scheduler-ul automat pentru raportul matinal de la 08:00
   startGlobalSignalsScheduler();

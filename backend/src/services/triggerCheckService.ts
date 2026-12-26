@@ -16,6 +16,12 @@ import {
 import { getExchangeScheduleStatus } from './exchangeScheduleService';
 import { getQuotesForSymbols } from './marketQuoteService';
 import { formatDiscordWebhookRequest } from './rsiService';
+import {
+  recordSchedulerError,
+  recordSchedulerNextRun,
+  recordSchedulerStart,
+  recordSchedulerSuccess,
+} from './systemHealthService';
 import { normalizeDiscordWebhookUrl, splitDiscordContent } from './webhookService';
 
 const MAX_NOTIFICATIONS = 100;
@@ -508,18 +514,30 @@ export function startTriggersScheduler(): void {
     intervalMs % 60_000 === 0
       ? `${intervalMs / 60_000} minute`
       : `${Math.round(intervalMs / 1000)} secunde`;
+  recordSchedulerNextRun('triggers_check', new Date(Date.now() + intervalMs).toISOString());
   console.log(`[TriggersScheduler] Pornit: verificare automată a triggerelor la fiecare ${intervalLabel}.`);
 
   schedulerTimer = setInterval(async () => {
+    recordSchedulerStart('triggers_check');
+    const startedAt = Date.now();
     try {
       const summary = await checkAllTriggers({ forceRefresh: false });
       const skipped = summary.skippedClosedCount ?? 0;
+      recordSchedulerSuccess('triggers_check', {
+        durationMs: Date.now() - startedAt,
+        nextRunAt: new Date(Date.now() + intervalMs).toISOString(),
+        result: `${summary.totalChecked} verificate, ${summary.totalTriggered} declanșate, ${skipped} închise`,
+      });
       if (summary.totalChecked > 0 || skipped > 0) {
         console.log(
           `[TriggersScheduler] Verificate ${summary.totalChecked} triggere active (sărite piață închisă: ${skipped}), declanșate: ${summary.totalTriggered}, Discord: ${summary.discordNotifiedCount}.`
         );
       }
     } catch (err: any) {
+      recordSchedulerError('triggers_check', err, {
+        durationMs: Date.now() - startedAt,
+        nextRunAt: new Date(Date.now() + intervalMs).toISOString(),
+      });
       console.error('[TriggersScheduler] Eroare la verificarea periodică a triggerelor:', err?.message || err);
     }
   }, intervalMs);
