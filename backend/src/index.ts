@@ -402,8 +402,8 @@ app.post('/api/trigger-webhook', async (req, res) => {
     const isBeforeFixing = nowBucharest.hour < 13;
 
     let textSummary = isBeforeFixing
-      ?`📊 **Raport Matinal Curs Valutar — ${nowBucharest.dateStr} (ora ${String(nowBucharest.hour).padStart(2, '0')}:${String(nowBucharest.minute).padStart(2, '0')}) — ${rates.eurRonBnr.toFixed(4)} RON**\n\n`
-      : `📊 **Raport Curs Valutar — ${rates.date} — ${rates.eurRonBnr.toFixed(4)} RON**\n\n`;
+      ? `📊 **Raport Matinal Curs Valutar — ${rates.eurRonBnr.toFixed(4)} RON — ${nowBucharest.dateStr} (ora ${String(nowBucharest.hour).padStart(2, '0')}:${String(nowBucharest.minute).padStart(2, '0')})**\n\n`
+      : `📊 **Raport Curs Valutar — ${rates.eurRonBnr.toFixed(4)} RON — ${rates.date}**\n\n`;
 
     // EUR / RON
     if (isBeforeFixing) {
