@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -7,9 +7,73 @@ import {
 } from 'react-native';
 import { ScrollView, TouchableOpacity, View } from '../compat/layout';
 import { useGlobalSignals } from '../hooks/useGlobalSignals';
-import { GlobalMarketSignal, SignalImpact } from '../api/types';
+import {
+  ExchangeScheduleInfo,
+  GlobalMarketSessionStatus,
+  GlobalMarketSignal,
+  SignalImpact,
+} from '../api/types';
 import { useTheme } from '../theme/ThemeContext';
 import buildInfo from '../constants/buildInfo.json';
+
+function formatCountdownRo(msRemaining: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(msRemaining / 60000));
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const remainingAfterDays = totalMinutes % (24 * 60);
+  const hours = Math.floor(remainingAfterDays / 60);
+  const minutes = remainingAfterDays % 60;
+
+  if (days >= 1) {
+    const dayWord = days === 1 ? 'zi' : 'zile';
+    if (hours > 0) {
+      const hourWord = hours === 1 ? 'oră' : 'ore';
+      return `${days} ${dayWord} ${hours} ${hourWord}`;
+    }
+    return `${days} ${dayWord}`;
+  }
+
+  if (hours >= 1) {
+    const hourWord = hours === 1 ? 'oră' : 'ore';
+    if (minutes > 0) {
+      return `${hours} ${hourWord} ${minutes} min`;
+    }
+    return `${hours} ${hourWord}`;
+  }
+
+  return `${minutes} min`;
+}
+
+function getLiveNextOpenLabel(schedule: ExchangeScheduleInfo | undefined, nowMs: number): string | null {
+  if (!schedule || schedule.isOpen) return null;
+  if (schedule.nextOpenAt) {
+    const targetMs = Date.parse(schedule.nextOpenAt);
+    if (Number.isFinite(targetMs)) {
+      const remaining = targetMs - nowMs;
+      if (remaining > 0) {
+        return formatCountdownRo(remaining);
+      }
+      return 'se deschide acum';
+    }
+  }
+  return schedule.nextOpenLabel || null;
+}
+
+function formatNextOpenTimeRo(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  try {
+    return new Intl.DateTimeFormat('ro-RO', {
+      timeZone: 'Europe/Bucharest',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(ms));
+  } catch {
+    return null;
+  }
+}
 
 interface GlobalSignalsScreenProps {
   isActive?: boolean;
@@ -31,6 +95,16 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
   } = useGlobalSignals(isActive);
   const isActionBusy = isSendingDiscord || isCheckingOnly;
   const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!isActive) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30000);
+    return () => clearInterval(id);
+  }, [isActive]);
 
   const getSourceLabel = (source: GlobalMarketSignal['source']) => {
     switch (source) {
@@ -125,11 +199,66 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
     FOREX: 0.20,
   };
   const itickStatus = data?.itickStatus;
+  const marketSessions: GlobalMarketSessionStatus[] = data?.marketSessions || [];
+
+  const renderSessionRow = (session: GlobalMarketSessionStatus, isLast: boolean) => {
+    const sched = session.schedule;
+    const isOpen = sched.isOpen;
+    const nextOpenCountdown = getLiveNextOpenLabel(sched, nowMs);
+    const nextOpenRoTime = !isOpen ? formatNextOpenTimeRo(sched.nextOpenAt) : null;
+    const badgeBg = isOpen
+      ? isBlack ? 'rgba(16, 185, 129, 0.2)' : '#DCFCE7'
+      : isBlack ? 'rgba(239, 68, 68, 0.18)' : '#FEE2E2';
+    const badgeColor = isOpen ? '#10B981' : '#EF4444';
+
+    return (
+      <View
+        key={session.id}
+        style={[
+          styles.sessionRow,
+          !isLast && {
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            borderBottomColor: colors.cardBorder,
+          },
+        ]}
+      >
+        <View style={styles.sessionInfoCol}>
+          <Text style={[styles.sessionName, { color: colors.text }]}>
+            {session.regionFlag} {session.label}
+          </Text>
+          <Text style={[styles.sessionHours, { color: colors.textMuted }]}>
+            {sched.roTimeWindowLabel} • local {sched.localTimeStr}
+          </Text>
+        </View>
+
+        <View style={styles.sessionStatusCol}>
+          <View style={[styles.sessionStatusPill, { backgroundColor: badgeBg }]}>
+            <Text style={[styles.sessionStatusText, { color: badgeColor }]}>
+              {isOpen ? '🟢 DESCHIS' : '🔴 ÎNCHIS'}
+            </Text>
+          </View>
+          {!isOpen && nextOpenCountdown ? (
+            <Text style={[styles.sessionCountdown, { color: colors.textMuted }]}>
+              Deschide în {nextOpenCountdown}
+              {nextOpenRoTime ? ` (${nextOpenRoTime})` : ''}
+            </Text>
+          ) : isOpen ? (
+            <Text style={[styles.sessionCountdown, { color: '#10B981' }]}>
+              Sesiune activă
+            </Text>
+          ) : null}
+        </View>
+      </View>
+    );
+  };
 
   const renderSignalCard = (signal: GlobalMarketSignal) => {
     const badge = getImpactBadge(signal.impact);
     const sign = signal.changePercent >= 0 ? '+' : '';
     const changeColor = signal.changePercent >= 0 ? '#10B981' : '#EF4444';
+    const sigSchedule = signal.marketStatus;
+    const sigOpen = sigSchedule?.isOpen;
+    const sigCountdown = getLiveNextOpenLabel(sigSchedule, nowMs);
 
     return (
       <View
@@ -163,11 +292,38 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
           </View>
         </View>
 
-        {/* Impact Badge + Source */}
+        {/* Impact Badge + Market Session + Source */}
         <View style={styles.badgeLine}>
           <View style={[styles.impactBadgeRow, { backgroundColor: badge.bg }]}>
             <Text style={[styles.impactBadgeText, { color: badge.color }]}>{badge.label}</Text>
           </View>
+          {sigSchedule && (
+            <View
+              style={[
+                styles.signalSessionBadge,
+                {
+                  backgroundColor: sigOpen
+                    ? isBlack ? 'rgba(16, 185, 129, 0.16)' : '#DCFCE7'
+                    : isBlack ? 'rgba(245, 158, 11, 0.16)' : '#FEF3C7',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.signalSessionBadgeText,
+                  {
+                    color: sigOpen ? '#10B981' : (isBlack ? '#FCD34D' : '#92400E'),
+                  },
+                ]}
+              >
+                {sigOpen
+                  ? '🟢 Deschis'
+                  : sigCountdown
+                  ? `🔴 Închis • deschide în ${sigCountdown}`
+                  : '🔴 Închis'}
+              </Text>
+            </View>
+          )}
           <View
             style={[
               styles.sourceBadge,
@@ -269,6 +425,32 @@ export default function GlobalSignalsScreen({ isActive = true }: GlobalSignalsSc
           </View>
 
           <Text style={[styles.heroSummary, { color: colors.text }]}>{data.summary}</Text>
+        </View>
+      )}
+
+      {/* Trading Sessions Overview Card */}
+      {marketSessions.length > 0 && (
+        <View
+          style={[
+            styles.sessionsCard,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorder,
+              borderWidth: isBlack ? 1 : 0,
+            },
+          ]}
+        >
+          <View style={styles.sessionsHeader}>
+            <Text style={[styles.sessionsTitle, { color: colors.text }]}>
+              🕒 Sesiuni de tranzacționare (Live)
+            </Text>
+            <Text style={[styles.sessionsSubtitle, { color: colors.textMuted }]}>
+              Status curent pentru fiecare regiune / bursă (ora României)
+            </Text>
+          </View>
+          {marketSessions.map((session, idx) =>
+            renderSessionRow(session, idx === marketSessions.length - 1)
+          )}
         </View>
       )}
 
@@ -863,5 +1045,65 @@ const styles = StyleSheet.create({
   lastModifiedText: {
     fontSize: 11,
     fontStyle: 'italic',
+  },
+  sessionsCard: {
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 16,
+  },
+  sessionsHeader: {
+    marginBottom: 10,
+  },
+  sessionsTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  sessionsSubtitle: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  sessionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 9,
+    gap: 10,
+  },
+  sessionInfoCol: {
+    flex: 1,
+  },
+  sessionName: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  sessionHours: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  sessionStatusCol: {
+    alignItems: 'flex-end',
+  },
+  sessionStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  sessionStatusText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  sessionCountdown: {
+    fontSize: 10,
+    marginTop: 3,
+    textAlign: 'right',
+  },
+  signalSessionBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  signalSessionBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

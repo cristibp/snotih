@@ -108,15 +108,15 @@ function getLocalDateTimeParts(nowMs: number, timeZone: string): LocalDateTimePa
 }
 
 /**
- * Converts a wall-clock date+minutes in `sourceTimeZone` to a `HH:MM` string in `Europe/Bucharest`.
+ * Converts a wall-clock date+minutes in `sourceTimeZone` to a UTC epoch timestamp (ms).
  */
-function formatWindowTimeInBucharest(
+function zonedTimeToUtcMs(
   year: number,
   month: number,
   day: number,
   minutesOfDay: number,
   sourceTimeZone: string
-): string {
+): number {
   const hour = Math.floor(minutesOfDay / 60);
   const minute = minutesOfDay % 60;
   const targetNaiveUtc = Date.UTC(year, month - 1, day, hour, minute, 0);
@@ -137,7 +137,116 @@ function formatWindowTimeInBucharest(
     utcGuess -= diff;
   }
 
+  return utcGuess;
+}
+
+/**
+ * Converts a wall-clock date+minutes in `sourceTimeZone` to a `HH:MM` string in `Europe/Bucharest`.
+ */
+function formatWindowTimeInBucharest(
+  year: number,
+  month: number,
+  day: number,
+  minutesOfDay: number,
+  sourceTimeZone: string
+): string {
+  const utcGuess = zonedTimeToUtcMs(year, month, day, minutesOfDay, sourceTimeZone);
   return getLocalDateTimeParts(utcGuess, 'Europe/Bucharest').timeStr;
+}
+
+/**
+ * Formats a positive millisecond duration into a concise Romanian countdown label
+ * (e.g. "2 zile 5 ore", "5 ore 20 min", "45 min").
+ */
+export function formatNextOpenCountdownRo(msRemaining: number): string {
+  const totalMinutes = Math.max(1, Math.ceil(msRemaining / 60_000));
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const remainingAfterDays = totalMinutes % (24 * 60);
+  const hours = Math.floor(remainingAfterDays / 60);
+  const minutes = remainingAfterDays % 60;
+
+  if (days >= 1) {
+    const dayWord = days === 1 ? 'zi' : 'zile';
+    if (hours > 0) {
+      const hourWord = hours === 1 ? 'oră' : 'ore';
+      return `${days} ${dayWord} ${hours} ${hourWord}`;
+    }
+    return `${days} ${dayWord}`;
+  }
+
+  if (hours >= 1) {
+    const hourWord = hours === 1 ? 'oră' : 'ore';
+    if (minutes > 0) {
+      return `${hours} ${hourWord} ${minutes} min`;
+    }
+    return `${hours} ${hourWord}`;
+  }
+
+  return `${minutes} min`;
+}
+
+function getNextOpenUtcMs(
+  def: ExchangeDefinition,
+  nowMs: number,
+  local: LocalDateTimeParts,
+  skipToday: boolean
+): number | null {
+  if (def.mode === 'always_open') {
+    return null;
+  }
+
+  if (def.mode === 'forex_24_5') {
+    for (let dayOffset = 0; dayOffset <= 8; dayOffset++) {
+      const cal = new Date(Date.UTC(local.year, local.month - 1, local.day + dayOffset));
+      if (cal.getUTCDay() !== 0) continue; // Sunday
+      const candidate = zonedTimeToUtcMs(
+        cal.getUTCFullYear(),
+        cal.getUTCMonth() + 1,
+        cal.getUTCDate(),
+        17 * 60,
+        def.timezone
+      );
+      if (candidate > nowMs) return candidate;
+    }
+    return null;
+  }
+
+  if (def.mode === 'futures_globex') {
+    // Check daily maintenance reopen (Mon–Thu 18:00 ET) or Sunday 18:00 ET reopen.
+    for (let dayOffset = 0; dayOffset <= 8; dayOffset++) {
+      const cal = new Date(Date.UTC(local.year, local.month - 1, local.day + dayOffset));
+      const weekday = cal.getUTCDay();
+      if (weekday === 5 || weekday === 6) continue; // Fri/Sat have no 18:00 open
+      const candidate = zonedTimeToUtcMs(
+        cal.getUTCFullYear(),
+        cal.getUTCMonth() + 1,
+        cal.getUTCDate(),
+        18 * 60,
+        def.timezone
+      );
+      if (candidate > nowMs) return candidate;
+    }
+    return null;
+  }
+
+  // Standard weekday sessions
+  const startOffset = skipToday ? 1 : 0;
+  for (let dayOffset = startOffset; dayOffset <= 8; dayOffset++) {
+    const cal = new Date(Date.UTC(local.year, local.month - 1, local.day + dayOffset));
+    const weekday = cal.getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
+    for (const s of def.sessions) {
+      const candidate = zonedTimeToUtcMs(
+        cal.getUTCFullYear(),
+        cal.getUTCMonth() + 1,
+        cal.getUTCDate(),
+        s.startMinutes,
+        def.timezone
+      );
+      if (candidate > nowMs) return candidate;
+    }
+  }
+  return null;
 }
 
 function formatMinutesHHMM(minutesOfDay: number): string {
@@ -879,6 +988,7 @@ export function getExchangeScheduleStatus(
 
   let isOpen = false;
   let reason = '';
+  let holidayClosedToday = false;
 
   if (def.mode === 'always_open') {
     isOpen = true;
@@ -958,8 +1068,23 @@ export function getExchangeScheduleStatus(
       const withinTenDays = Math.abs(nowSec - period.start) < 10 * 86400;
       if (withinTenDays && (nowSec < period.start || nowSec >= period.end)) {
         isOpen = false;
+        holidayClosedToday = true;
         reason = `Sărbătoare / piață închisă (${def.name})`;
       }
+    }
+  }
+
+  let nextOpenAt: string | null = null;
+  let nextOpenInMinutes: number | null = null;
+  let nextOpenLabel: string | null = null;
+
+  if (!isOpen && def.mode !== 'always_open') {
+    const nextMs = getNextOpenUtcMs(def, nowMs, local, holidayClosedToday);
+    if (nextMs !== null && nextMs > nowMs) {
+      const msRemaining = nextMs - nowMs;
+      nextOpenAt = new Date(nextMs).toISOString();
+      nextOpenInMinutes = Math.max(1, Math.ceil(msRemaining / 60_000));
+      nextOpenLabel = formatNextOpenCountdownRo(msRemaining);
     }
   }
 
@@ -973,6 +1098,9 @@ export function getExchangeScheduleStatus(
     reason,
     localTimeStr: local.timeStr,
     roTimeWindowLabel,
+    nextOpenAt,
+    nextOpenInMinutes,
+    nextOpenLabel,
   };
 
   if (scheduleStatusCache.size >= MAX_STATUS_CACHE_ENTRIES) {

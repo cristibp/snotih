@@ -401,6 +401,7 @@ export interface GlobalMarketSignal {
   isAvailable: boolean;
   lastUpdated: string;
   source: GlobalSignalSource;
+  marketStatus?: ExchangeScheduleInfo;
 }
 
 export interface CategorySentiment {
@@ -426,11 +427,22 @@ export interface GlobalItickStatus {
   envVarName: string;
 }
 
+export interface GlobalMarketSessionStatus {
+  id: string;
+  label: string;
+  regionFlag: string;
+  region: ExchangeRegion;
+  exchangeCode: string;
+  exchangeName: string;
+  schedule: ExchangeScheduleInfo;
+}
+
 export interface GlobalSignalsResult {
   timestamp: string;
   evaluationDate: string;
   evaluationTime: string;
   signals: GlobalMarketSignal[];
+  marketSessions: GlobalMarketSessionStatus[];
   usMarketSentiment: CategorySentiment;
   jpMarketSentiment: CategorySentiment;
   euMarketSentiment: CategorySentiment;
@@ -547,6 +559,9 @@ export interface ExchangeScheduleInfo {
   reason: string;
   localTimeStr: string;
   roTimeWindowLabel: string;
+  nextOpenAt?: string | null;
+  nextOpenInMinutes?: number | null;
+  nextOpenLabel?: string | null;
 }
 
 export interface TriggerRule {

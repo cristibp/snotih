@@ -1,11 +1,13 @@
 import axios from 'axios';
 import {
+  GlobalMarketSessionStatus,
   GlobalMarketSignal,
   GlobalSignalsResult,
   MarketQuote,
   SignalImpact,
 } from '../types';
 import { getQuoteForSymbol } from './marketQuoteService';
+import { getExchangeScheduleStatus } from './exchangeScheduleService';
 import { fetchItickQuote, isItickConfigured, ItickInstrumentSpec } from './itickService';
 import { getBucharestDateTime } from './intradayService';
 import { formatDiscordWebhookRequest } from './rsiService';
@@ -285,10 +287,47 @@ async function fetchSignalQuote(
   }
 }
 
+// ─── Configurare Sesiuni de Tranzacționare pe Regiuni / Burse ───
+
+const MARKET_SESSION_CONFIGS: Array<{
+  id: string;
+  label: string;
+  regionFlag: string;
+  symbol: string;
+  exchangeHint?: string;
+}> = [
+  { id: 'us_equities', label: 'NYSE / NASDAQ (SUA)', regionFlag: '🇺🇸', symbol: 'SPY', exchangeHint: 'US' },
+  { id: 'us_futures', label: 'CME Globex (Futures)', regionFlag: '🇺🇸', symbol: 'ES=F' },
+  { id: 'jp_tse', label: 'Tokyo TSE (Japonia)', regionFlag: '🇯🇵', symbol: '^N225', exchangeHint: 'JPX' },
+  { id: 'eu_xetra', label: 'Xetra (EU / Germania)', regionFlag: '🇪🇺', symbol: '^GDAXI', exchangeHint: 'XETRA' },
+  { id: 'uk_lse', label: 'London LSE (UK)', regionFlag: '🇬🇧', symbol: '^FTSE', exchangeHint: 'LSE' },
+  { id: 'ro_bvb', label: 'BVB București (RO)', regionFlag: '🇷🇴', symbol: 'BET.RO' },
+  { id: 'forex', label: 'Forex (24/5)', regionFlag: '💱', symbol: 'JPY=X', exchangeHint: 'CCY' },
+];
+
+export function getGlobalMarketSessions(nowMs: number = Date.now()): GlobalMarketSessionStatus[] {
+  return MARKET_SESSION_CONFIGS.map((cfg) => {
+    const schedule = getExchangeScheduleStatus(cfg.symbol, nowMs, {
+      exchangeHint: cfg.exchangeHint,
+    });
+    return {
+      id: cfg.id,
+      label: cfg.label,
+      regionFlag: cfg.regionFlag,
+      region: schedule.region,
+      exchangeCode: schedule.exchangeCode,
+      exchangeName: schedule.exchangeName,
+      schedule,
+    };
+  });
+}
+
 export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
   const now = new Date();
+  const nowMs = now.getTime();
   const dtNow = getBucharestDateTime(now);
   const itickConfigured = isItickConfigured();
+  const marketSessions = getGlobalMarketSessions(nowMs);
 
   const quotePromises = SIGNAL_CONFIGS.map(async (config) => {
     const fetched = await fetchSignalQuote(config);
@@ -298,6 +337,9 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
   const results = await Promise.all(quotePromises);
 
   const signals: GlobalMarketSignal[] = results.map(({ config, quote, resolvedSymbol }) => {
+    const scheduleSymbol = config.fallbackSymbol || resolvedSymbol;
+    const marketStatus = getExchangeScheduleStatus(scheduleSymbol, nowMs);
+
     if (!quote || quote.price <= 0 || quote.error) {
       return {
         id: config.id,
@@ -318,6 +360,7 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
         isAvailable: false,
         lastUpdated: now.toISOString(),
         source: config.itick && itickConfigured ? 'itick' : 'yahoo',
+        marketStatus,
       };
     }
 
@@ -342,6 +385,7 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
       isAvailable: true,
       lastUpdated: quote.timestamp ? new Date(quote.timestamp).toISOString() : now.toISOString(),
       source: quote.source,
+      marketStatus,
     };
   });
 
@@ -531,6 +575,7 @@ export async function evaluateGlobalSignals(): Promise<GlobalSignalsResult> {
     evaluationDate: dtNow.dateStr,
     evaluationTime: `${String(dtNow.hour).padStart(2, '0')}:${String(dtNow.minute).padStart(2, '0')}`,
     signals,
+    marketSessions,
     usMarketSentiment,
     jpMarketSentiment,
     euMarketSentiment,
